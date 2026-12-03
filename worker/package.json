@@ -10,6 +10,6 @@
   },
   "devDependencies": {
     "http_ece": "^1.2.0",
-    "wrangler": "^4.167.0"
+    "wrangler": "^4.169.1"
   }
 }
