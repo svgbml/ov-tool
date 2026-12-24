@@ -9,7 +9,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
-    "http_ece": "^1.2.0",
-    "wrangler": "^4.167.0"
+    "http_ece": "^1.2.2",
+    "wrangler": "^4.173.1"
   }
 }

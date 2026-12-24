@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createECDH, randomBytes, webcrypto } from 'node:crypto';
-import ece from 'http_ece';
+import * as ece from 'http_ece';
 import { encryptPayload, vapidJwt, b64u } from '../src/webpush.js';
 import { analyseTrip, localNow, shouldCheck, checkDevice } from '../src/check.js';
 
