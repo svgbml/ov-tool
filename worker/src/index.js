@@ -50,6 +50,14 @@ async function handleApi(req, env, url) {
 
   if (path === '/vapid' && req.method === 'GET') return json({ publicKey: env.VAPID_PUBLIC }, 200, CORS);
 
+  // Doorgeefluik: het treinarchief staat zelf geen verzoeken vanuit een webpagina toe.
+  const maand = path.match(/^\/archief\/(20\d{2}-(?:0[1-9]|1[0-2]))$/)?.[1];
+  if (maand && req.method === 'GET') {
+    const res = await fetch(`https://opendata.rijdendetreinen.nl/public/services/services-${maand}.csv.gz`);
+    if (!res.ok) return json({ error: 'Deze maand is niet beschikbaar' }, res.status === 404 ? 404 : 502, CORS);
+    return new Response(res.body, { headers: { ...CORS, 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } });
+  }
+
   if (req.method !== 'POST') return json({ error: 'Niet gevonden' }, 404, CORS);
   let body;
   try { body = await req.json(); } catch { return json({ error: 'Ongeldige JSON' }, 400, CORS); }

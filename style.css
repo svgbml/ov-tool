@@ -523,3 +523,23 @@ details.other .notice { margin: 10px 0 0; }
 .push-dot.on { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
 .push-dot.err { background: var(--bad); box-shadow: 0 0 0 4px var(--bad-soft); }
 .push-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+
+/* ---------- Geld terug ---------- */
+.totalen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+.totalen div { background: var(--surface); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; }
+.totalen small { display: block; color: var(--muted); font-size: .8rem; }
+.totalen b { font: 700 1.2rem var(--font-num); }
+.claim-body { padding: 14px 18px 16px; }
+.claim-body p { margin: 10px 0 0; font-size: .92rem; }
+.claim-bedrag { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 14px; }
+.claim-bedrag b { font: 700 1.3rem var(--font-num); }
+.claim-bedrag small { color: var(--muted); font-size: .88rem; }
+.claim-bedrag .dringend { color: var(--bad); font-weight: 700; }
+.claim-letop { display: flex; gap: 8px; color: var(--warn); }
+.claim-letop svg { width: 18px; height: 18px; margin-top: 2px; }
+.claim-acties { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.claim-body .claim-alt { color: var(--muted); font-size: .84rem; }
+.row-item.klaar { flex-wrap: wrap; gap: 4px 16px; padding: 12px 0; cursor: default; }
+.klaar-acties { flex-direction: row !important; flex-shrink: 0; }
+.terug-hint { margin: 10px 4px 0; }
+a.row-item { text-decoration: none; font-weight: inherit; }
