@@ -47,10 +47,14 @@ Testen: `cd worker && npm test`.
 
 **Meldingen.** Aan te zetten bij *Instellingen → Meldingen*, ook als de app dicht is:
 - *Vertrektijd*: 10 minuten voordat je van huis moet, en aan het einde van je les met de trein terug.
-- *Vertraging en uitval*: vanaf een uur voor de vertrekmelding, en vanaf een half uur voor het einde van je les. Alleen als er iets verandert.
+- *Vertraging en uitval*: vanaf drie kwartier voor de vertrekmelding, en vanaf een half uur voor het einde van je les. Alleen als er iets verandert.
 - *Roosterwijzigingen*: als een lestijd in de komende twee weken verandert.
 
-De app zet hiervoor een wekker en laadt de webapp dan kort zonder scherm (`Controle.java`). Er is geen server bij nodig. Android houdt in rust het netwerk tegen; zet daarom *Accubeperking uitzetten* aan. Zonder verbinding krijg je de trein die eerder is opgezocht, met de mededeling dat vertraging niet gecontroleerd is. Na *Gedwongen stoppen* komen er geen meldingen tot je de app weer opent.
+De app zet hiervoor een wekker en laadt de webapp dan kort zonder scherm (`Controle.java`). Er is geen server bij nodig. Android houdt in rust het netwerk tegen; zet daarom *Accubeperking uitzetten* aan.
+
+**Batterij.** Op een lesdag wekt de app je telefoon ongeveer zeven keer, op andere dagen niet of een enkele keer. Rooster en reizen bijwerken gebeurt pas als je telefoon toch al wakker is. De treinen van morgen worden vooraf opgezocht, zodat er 's nachts geen controle nodig is. Met batterijbesparing aan blijven alleen de controles op het moment van vertrek over en worden er geen reizen opgehaald. Mislukt een controle vaker, dan wordt de wachttijd steeds langer.
+
+Zonder verbinding krijg je de trein die eerder is opgezocht, met de mededeling dat vertraging niet gecontroleerd is. Na *Gedwongen stoppen* komen er geen meldingen tot je de app weer opent.
 
 **Reizen vanzelf ophalen.** Na het koppelen van je OV-chipkaart haalt de app je reizen elke dag, week of maand op, ook als de app dicht is. Dat werkt zolang je inlog bij ov-chipkaart.nl geldig is. Is die verlopen, dan vraagt de app hooguit eens per week om opnieuw in te loggen.
 

@@ -35,6 +35,12 @@ final class Pagina {
         } catch (IOException e) { return fout(404); }
     }
 
+    static boolean opmaak(WebResourceRequest r) {
+        String pad = r.getUrl().getPath();
+        return HOST.equals(r.getUrl().getHost()) && pad != null && pad.matches(".*\\.(css|woff2|svg|png)");
+    }
+    static WebResourceResponse leeg() { return new WebResourceResponse("text/css", "utf-8", new ByteArrayInputStream(new byte[0])); }
+
     private static WebResourceResponse fout(int code) {
         return new WebResourceResponse("application/json", "utf-8", code, "Fout", new HashMap<String, String>(), new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)));
     }

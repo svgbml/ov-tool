@@ -19,6 +19,7 @@ function onthoudTrein(iso, soort, trein) {
 const weergave = { soort: 'dag', dag: null, week: 0 }; // dag: zelf gekozen datum, week: aantal weken vooruit
 const cache = new Map();
 let ronde = 0;
+let ververst = 0; // laatste keer dat de treinen zijn opgehaald
 let laatste = null; // laatst getekende dag, om de minuten bij te werken zonder nieuw verzoek
 
 const zelfdeDag = (a, b) => P.isoDag(a) === P.isoDag(b);
@@ -232,6 +233,7 @@ async function trajectKaarten(lijst) {
 }
 
 async function refreshLive() {
+  ververst = Date.now();
   const mijn = ++ronde;
   const isWeek = weergave.soort === 'week';
   $$('#dag-week button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.soort === weergave.soort)));
@@ -634,8 +636,15 @@ if (ANDROID) {
 
 /* ---------- meldingen en controles van de Android-app ---------- */
 /** Laat Android controleren zolang er iets te controleren is: treinen en rooster, of je reisgeschiedenis. */
+let gemeldeStand = '';
 function zetAchtergrond() {
-  if (ANDROID && !ACHTER) window.OVAndroid.achtergrond(state.settings.meldingen.aan || kaartWanneer() !== null);
+  if (!ANDROID || ACHTER) return;
+  const { gelezen, ...agenda } = state.rooster.agenda || {};
+  // Alleen als hierin iets verandert, moet Android de wekkers opnieuw bepalen.
+  const stand = JSON.stringify([state.apiKey, state.trajecten, { ...state.rooster, agenda }, state.settings.meldingen, state.settings.ophalen, !!kaart.gekoppeld, !!kaart.inloggen]);
+  const anders = !!gemeldeStand && stand !== gemeldeStand;
+  gemeldeStand = stand;
+  window.OVAndroid.achtergrond(state.settings.meldingen.aan || kaartWanneer() !== null, anders);
 }
 function renderMeldingen() {
   $('#app-meldingen').classList.toggle('hidden', !ANDROID);
@@ -672,47 +681,62 @@ window.ovRecht = (wat, ja) => {
 const MELD_KEY = 'ovtool.meld.v1'; // { dag, heen, terug, let-heen, let-terug, fout, verwacht: { dag, heen, terug } }
 const binnen = (belofte, sec) => Promise.race([belofte, new Promise((_, nee) => setTimeout(() => nee(new Error('te laat')), sec * 1000))]);
 
-/** Eén controle terwijl de app dicht is. Geeft het tijdstip van de volgende. */
+/** Eén controle terwijl de app dicht is. Geeft { stipt, soepel }: wanneer de telefoon gewekt moet worden (of 0), en vanaf
+ *  wanneer het onderhoud mag gebeuren. Dat laatste wekt de telefoon niet, maar wacht tot die toch al wakker is. */
 async function controleer(nu = new Date()) {
   const m = state.settings.meldingen;
-  const opties = [+nu + 24 * UUR];
+  const onderhoud = window.OVAndroid.onderhoud();
+  const zuinig = window.OVAndroid.zuinig();
+  const soepel = [+nu + 24 * UUR];
+  let stipt = 0;
   if (m.aan) {
-    if (!window.OVAndroid.opVoorgrond()) await binnen(werkAgendaBij(2), 12).catch(() => {});
-    if (state.rooster.agenda?.link || state.rooster.agenda?.toestel) opties.push(+nu + 6 * UUR);
     let g = {};
     try { g = JSON.parse(localStorage.getItem(MELD_KEY)) || {}; } catch { /* leeg beginnen */ }
+    const { verwacht: bekend, ...geheugen } = g;
+    // Bekende treinen gelden alleen voor dezelfde dag, lestijd, route en reistijden.
+    const past = (dag, les) => JSON.stringify([P.isoDag(dag), les, Object.values(lesRoutes() || {}).map((t) => [t.van.code, t.naar.code]), ['huis', 'naarLes', 'naarStation', 'marge'].map((k) => state.rooster[k])]);
+    const van = (dag, les) => (les && bekend?.past === past(dag, les) ? bekend : null);
+    const fase = () => { const les = P.lesOp(state.rooster, nu); return { les, wat: OVMeldingen.nodig({ nu, les, verwacht: van(nu, les), r: state.rooster }) }; };
+    if ((onderhoud || fase().wat === 'heen') && !window.OVAndroid.opVoorgrond()) await binnen(werkAgendaBij(onderhoud ? 6 : 2), 12).catch(() => {});
+    if (state.rooster.agenda?.link || state.rooster.agenda?.toestel) soepel.push(Math.max(+nu + UUR, state.rooster.agenda.gelezen + 6 * UUR));
     const routes = lesRoutes();
-    const les = P.lesOp(state.rooster, nu);
-    const later = P.volgendeLes(state.rooster, P.plusDagen(nu, 1));
     if (routes && state.apiKey) {
-      const plan = les && await binnen(planDag(nu, les, nu), 18).catch(() => null);
-      const storing = plan && m.vertraging ? (await binnen(haalStoringen([routes.heen, routes.terug]), 6).catch(() => ({ route: [] }))).route.find((d) => d.type !== 'MAINTENANCE')?.title : '';
-      const { verwacht, ...geheugen } = g;
-      const uit = OVMeldingen.beslis({ nu, les, plan, verwacht: verwacht?.dag === P.isoDag(nu) ? verwacht : null, g: geheugen, r: state.rooster, keuzes: m, reden: (t) => (t ? reden(t, storing) : '') });
+      const { les, wat } = fase();
+      const verwacht = van(nu, les);
+      let plan = null;
+      if (wat) {
+        plan = await binnen(wat === 'heen' ? planHeen(routes.heen, les, nu, true) : planTerug(routes.terug, les, nu, true), 18).then((p) => ({ [wat]: p })).catch(() => null);
+      }
+      // De storingen op het traject zijn alleen nodig om een afwijking uit te leggen.
+      const storing = plan && m.vertraging && P.letOp(plan[wat]) ? (await binnen(haalStoringen([routes[wat]]), 6).catch(() => ({ route: [] }))).route.find((d) => d.type !== 'MAINTENANCE')?.title : '';
+      const uit = OVMeldingen.beslis({ nu, les, plan, verwacht, g: geheugen, r: state.rooster, keuzes: m, zuinig, reden: (t) => (t ? reden(t, storing) : '') });
       for (const b of uit.stuur) window.OVAndroid.meld(b.soort, b.titel, b.tekst);
-      if (uit.volgende) opties.push(uit.volgende);
-      let nieuw = plan ? { dag: P.isoDag(nu), heen: plan.heen?.keus || verwacht?.heen, terug: plan.terug?.keus } : verwacht;
-      if (!uit.volgende && later) {
-        opties.push(OVMeldingen.eersteControle(later.les, state.rooster));
-        // Alvast de treinen van morgen: is er dan geen verbinding, dan komt de melding toch op tijd.
-        if (later.les.start - nu < 36 * UUR) {
-          const p = await binnen(planDag(later.dag, later.les, nu), 10).catch(() => null);
-          if (p) nieuw = { dag: P.isoDag(later.dag), heen: p.heen?.keus, terug: p.terug?.keus };
+      stipt = uit.volgende || 0;
+      let nieuw = les && (verwacht || plan) ? { ...verwacht, past: past(nu, les), ...(plan?.[wat]?.keus ? { [wat]: plan[wat].keus } : {}) } : null;
+      const later = !stipt && P.volgendeLes(state.rooster, P.plusDagen(nu, 1));
+      if (later) {
+        // Alvast de treinen van morgen opzoeken scheelt vroege controles, en zonder verbinding komt de melding toch op tijd.
+        nieuw = van(later.dag, later.les);
+        if (!nieuw?.heen && later.les.start - nu < 36 * UUR) {
+          const p = await binnen(planDag(later.dag, later.les, nu), 12).catch(() => null);
+          if (p) nieuw = { past: past(later.dag, later.les), heen: p.heen?.keus, terug: p.terug?.keus };
         }
+        stipt = OVMeldingen.eersteControle(later.les, state.rooster, nieuw?.heen, m, zuinig);
+        if (!nieuw?.heen) soepel.push(Math.max(+nu + UUR, later.les.start - 30 * UUR));
       }
       try { localStorage.setItem(MELD_KEY, JSON.stringify({ ...uit.geheugen, verwacht: nieuw })); } catch { /* geen opslag */ }
     }
   }
   const reizen = kaartWanneer();
-  if (reizen !== null) opties.push(Math.max(reizen, +nu + 5 * 6e4));
-  return Math.min(...opties.filter((t) => t > +nu));
+  if (reizen !== null) soepel.push(Math.max(reizen, +nu + (zuinig ? 2 * UUR : 5 * 6e4)));
+  return { stipt: stipt ? Math.max(stipt, +nu + 6e4) : 0, soepel: Math.min(...soepel) };
 }
 const achterKlaar = () => window.OVAndroid.klaar();
 async function achtergrondRonde() {
   const reizen = kaartWanneer();
-  const ophalen = reizen !== null && Date.now() >= reizen && !window.OVAndroid.opVoorgrond();
-  const volgende = await controleer();
-  window.OVAndroid.volgende(String(volgende));
+  const ophalen = reizen !== null && Date.now() >= reizen && window.OVAndroid.onderhoud() && !window.OVAndroid.opVoorgrond() && !window.OVAndroid.zuinig();
+  const { stipt, soepel } = await controleer();
+  window.OVAndroid.volgende(String(stipt), String(soepel));
   if (ophalen) haalKaart(false); else achterKlaar(); // ophalen eindigt in ovReizen()
 }
 
@@ -731,7 +755,11 @@ window.ovTerug = () => {
 /* ---------- start ---------- */
 if (ACHTER) achtergrondRonde();
 else {
-  setInterval(() => { if (liveVisible()) tekenDag(); }, 30e3);
+  // Alleen zolang het scherm te zien is; op de achtergrond loopt er geen klok.
+  let tekenaar;
+  const klok = () => { clearInterval(tekenaar); if (!document.hidden) tekenaar = setInterval(() => { if (liveVisible()) tekenDag(); }, 30e3); };
+  document.addEventListener('visibilitychange', () => { klok(); scheduleRefresh(); });
+  klok();
   smal.addEventListener?.('change', () => { if (liveVisible()) refreshLive(); });
   renderBadge();
   scheduleRefresh();

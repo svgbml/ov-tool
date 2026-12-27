@@ -7,10 +7,13 @@ globalThis.OVMeldingen = (() => {
   const P = globalThis.OVPlanning;
   const MIN = 60000;
   const LOOD = 10;       // zoveel minuten voor vertrek van huis komt de melding
-  const VOORAF = 60;     // zolang voor die melding begint het letten op vertraging
-  const EERSTE = 240;    // eerste controle, in minuten voor het moment waarop je op het station moet aankomen
+  const VOORAF = 45;     // zolang voor die melding begint het letten op vertraging
+  const EERSTE = 240;    // eerste controle als de trein nog niet bekend is, in minuten voor het moment waarop je op het station moet aankomen
   const NA_LES = 30;     // begint zoveel minuten voor het einde van de les met letten op de terugreis
-  const STAP = 15;       // tussen twee controles; Android laat er in rust hooguit één per negen minuten toe
+  // Elke controle wekt de telefoon, dus zo weinig mogelijk: tussen twee controles voor en na de vertrekmelding, en zonder bekende trein.
+  const STAP = 25;
+  const STAP_LAAT = 15;
+  const STAP_LEEG = 30;
 
   const pad = (n) => String(n).padStart(2, '0');
   const tijd = (x) => { const d = new Date(x); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -18,10 +21,17 @@ globalThis.OVMeldingen = (() => {
   const ms = (x) => new Date(x).getTime();
   const spoor = (t) => (t.aTrack ? ` van spoor ${t.aTrack}` : '');
 
-  /** Volgend controlemoment op weg naar `doel`, zonder vlak ervoor nog een extra controle. */
-  const stap = (nu, doel) => (doel <= nu || doel - (nu + STAP * MIN) >= 10 * MIN ? nu + STAP * MIN : doel);
-  /** Na de vertrekmelding: blijven controleren tot de trein weg is. */
-  const naVertrek = (k, nu) => Math.max(nu + 9 * MIN, Math.min(ms(k.aDep) + 2 * MIN, nu + STAP * MIN));
+  /** Volgend controlemoment op weg naar `doel`, zonder vlak ervoor nog een extra controle. Let je niet op vertraging, dan is alleen `doel` nodig. */
+  const stap = (nu, doel, letten) => (letten && doel - (nu + STAP * MIN) >= 10 * MIN ? nu + STAP * MIN : doel);
+  /** Na de vertrekmelding: nog controleren zolang de trein er dan nog niet is, anders null. */
+  const naVertrek = (k, nu, letten) => (letten && ms(k.aDep) - (nu + STAP_LAAT * MIN) >= 2 * MIN ? nu + STAP_LAAT * MIN : null);
+  /** Voor een controle hoeft niet alles opgehaald: 'heen', 'terug', of null als de laatst bekende treinen volstaan. */
+  function nodig({ nu, les, verwacht, r }) {
+    if (!les) return null;
+    const k = verwacht?.heen;
+    if (+nu < +les.start && !(k && +nu >= ms(k.aDep))) return k && +nu < vanHuis(k, r.huis) - (LOOD + VOORAF) * MIN ? null : 'heen';
+    return +nu < +les.eind - NA_LES * MIN || +nu > +les.eind + 180 * MIN ? null : 'terug';
+  }
   /** Vertrek van huis: gerekend met de geplande tijd, want een vertraging kan kleiner worden. */
   const vanHuis = (t, huis) => ms(t.pDep) - huis * MIN;
 
@@ -44,13 +54,17 @@ globalThis.OVMeldingen = (() => {
    * reden(trein): uitleg bij een vertraagde of vervallen trein.
    * Geeft { stuur: [{ soort, titel, tekst }], geheugen, volgende } met volgende in ms, of null als er vandaag niets meer komt.
    */
-  function beslis({ nu, les, plan, verwacht, g, r, keuzes, reden = () => '' }) {
+  function beslis({ nu, les, plan, verwacht, g, r, keuzes, zuinig = false, reden = () => '' }) {
     const dag = P.isoDag(nu);
     const geheugen = g?.dag === dag ? { ...g } : { dag };
     const stuur = [];
     if (!les) return { stuur, geheugen, volgende: null };
     const t = +nu;
-    const zeker = !!plan;
+    // plan bevat alleen wat nu is opgehaald; voor de andere richting gelden de laatst bekende treinen.
+    const heeft = (richting) => !!plan && richting in plan;
+    let zeker = heeft('heen');
+    const vaak = keuzes.vertraging && !zuinig; // zuinig: de batterijbesparing van de telefoon staat aan
+    const terugBegin = +les.eind - (vaak ? NA_LES : 0) * MIN;
     const letten = (soort, k, extra) => {
       if (!keuzes.vertraging || !zeker) return;
       const nieuw = kenmerk(k);
@@ -82,12 +96,12 @@ globalThis.OVMeldingen = (() => {
           geheugen.fout = true;
           stuur.push({ soort: 'let-heen', titel: `Les om ${tijd(les.start)}, treinen onbekend`, tekst: 'De reisinformatie is niet op te halen. Kijk in de NS-app.' });
         }
-        return { stuur, geheugen, volgende: Math.min(+les.start, t + STAP * MIN) };
+        return { stuur, geheugen, volgende: t < nood ? Math.min(nood, t + STAP_LEEG * MIN) : Math.min(+les.start, t + STAP_LEEG * MIN) };
       }
       const k = heen.keus;
       const weg = vanHuis(k, r.huis);
       const meld = weg - LOOD * MIN;
-      const let0 = meld - VOORAF * MIN;
+      const let0 = vaak ? meld - VOORAF * MIN : meld;
       if (t < ms(k.aDep)) {
         const vertrek = r.huis ? `Vertrek om ${tijd(weg)} van huis.` : '';
         if (t >= let0) letten('heen', heen, zin(vertrek, school(heen)));
@@ -95,29 +109,32 @@ globalThis.OVMeldingen = (() => {
           geheugen.heen = true;
           if (keuzes.vertrek) stuur.push({ soort: 'heen', titel: r.huis ? `Vertrek om ${tijd(weg)} van huis` : `Je trein gaat om ${tijd(k.pDep)}`, tekst: zin(`Trein van ${tijd(k.pDep)}${spoor(k)}.`, verslag(k, zeker), school(heen)) });
         }
-        const volgende = t < eerste ? eerste : t < let0 ? let0 : t < meld - MIN / 2 ? stap(t, meld) : naVertrek(k, t);
+        const volgende = t < let0 ? let0 : t < meld - MIN / 2 ? stap(t, meld, vaak) : naVertrek(k, t, vaak) ?? terugBegin;
         return { stuur, geheugen, volgende };
       }
     }
 
     /* terugreis */
+    zeker = heeft('terug');
     const terug = zeker ? plan.terug : verwacht?.terug ? { keus: verwacht.terug } : null;
-    const begin = +les.eind - NA_LES * MIN;
-    if (t < begin) return { stuur, geheugen, volgende: begin };
+    if (t < terugBegin) return { stuur, geheugen, volgende: terugBegin };
     if (terug?.weg || t > +les.eind + 180 * MIN) return { stuur, geheugen, volgende: null };
     const k = terug?.keus;
-    if (!k) { if (zeker) letten('terug', { keus: null, gepland: terug?.gepland }, ''); return { stuur, geheugen, volgende: t + STAP * MIN }; }
+    if (!k) { if (zeker) letten('terug', { keus: null, gepland: terug?.gepland }, ''); return { stuur, geheugen, volgende: t + STAP_LEEG * MIN }; }
     if (t >= ms(k.aDep) + MIN) return { stuur, geheugen, volgende: null };
     letten('terug', terug, `Trein van ${tijd(k.pDep)}${spoor(k)}, aankomst ${tijd(k.aArr)}.`);
     if (t >= +les.eind - MIN / 2 && !geheugen.terug) {
       geheugen.terug = true;
       if (keuzes.vertrek) stuur.push({ soort: 'terug', titel: `Terug met de ${tijd(k.pDep)}${spoor(k)}`, tekst: zin(verslag(k, zeker), `Aankomst om ${tijd(k.aArr)}.`) });
     }
-    return { stuur, geheugen, volgende: t < +les.eind - MIN / 2 ? stap(t, +les.eind) : naVertrek(k, t) };
+    return { stuur, geheugen, volgende: t < +les.eind - MIN / 2 ? stap(t, +les.eind, vaak) : naVertrek(k, t, vaak) };
   }
 
-  /** Eerste controle voor een les op een latere dag. */
-  const eersteControle = (les, r) => +P.uiterlijkeAankomst(les, r) - EERSTE * MIN;
+  /** Eerste controle voor een les op een latere dag. Is de trein al opgezocht, dan is een vroege controle niet nodig. */
+  function eersteControle(les, r, trein, keuzes, zuinig) {
+    if (!trein) return +P.uiterlijkeAankomst(les, r) - EERSTE * MIN;
+    return vanHuis(trein, r.huis) - (LOOD + (keuzes.vertraging && !zuinig ? VOORAF : 0)) * MIN;
+  }
 
   /** Melding over lestijden die door een nieuwe versie van de agenda veranderd zijn, of null. */
   function roosterMelding(wijzigingen) {
@@ -131,5 +148,5 @@ globalThis.OVMeldingen = (() => {
     };
   }
 
-  return { beslis, eersteControle, roosterMelding };
+  return { beslis, nodig, eersteControle, roosterMelding };
 })();

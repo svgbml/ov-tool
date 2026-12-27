@@ -9,7 +9,8 @@ public class Wekker extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         if (!Meldingen.aan(c)) return;
-        if (Meldingen.CONTROLE.equals(i.getAction())) Controle.begin(c.getApplicationContext(), goAsync());
+        boolean onderhoud = Meldingen.ONDERHOUD.equals(i.getAction());
+        if (onderhoud || Meldingen.CONTROLE.equals(i.getAction())) Controle.begin(c.getApplicationContext(), goAsync(), onderhoud);
         else Meldingen.wek(c, System.currentTimeMillis() + 60000);
     }
 }

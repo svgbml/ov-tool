@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> kiezer;
     private String teBewaren;
     private volatile boolean werktBij;
+    private volatile boolean veranderd;
 
     /** Android meldt hier hoe het installeren van een update verloopt. */
     private final BroadcastReceiver installatie = new BroadcastReceiver() {
@@ -108,9 +109,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() { super.onStart(); zichtbaar = true; }
 
-    /** Na elk gebruik een controle, want je rooster of trajecten kunnen veranderd zijn. */
+    /** Alleen een controle na gebruik als er iets veranderd is waar de wekkers van afhangen. */
     @Override
-    protected void onStop() { zichtbaar = false; Meldingen.wek(this, System.currentTimeMillis() + 3000); super.onStop(); }
+    protected void onStop() {
+        zichtbaar = false;
+        if (veranderd) { veranderd = false; Meldingen.wek(this, System.currentTimeMillis() + 3000); }
+        super.onStop();
+    }
 
     @Override
     public void onRequestPermissionsResult(int vraag, String[] rechten, int[] uitslag) {
@@ -258,9 +263,14 @@ public class MainActivity extends Activity {
             else if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, MAG_MELDEN);
             else recht("meldingen", false);
         }
-        /** Zet de controles op de achtergrond aan of uit. */
+        /** Zet de controles op de achtergrond aan of uit. anders: er is iets gewijzigd, dus controleer na het sluiten van de app. */
         @JavascriptInterface
-        public void achtergrond(boolean aan) { if (aan != Meldingen.aan(MainActivity.this)) Meldingen.zetAan(MainActivity.this, aan); }
+        public void achtergrond(boolean aan, boolean anders) {
+            if (aan != Meldingen.aan(MainActivity.this)) Meldingen.zetAan(MainActivity.this, aan);
+            else if (aan && anders) veranderd = true;
+        }
+        @JavascriptInterface
+        public boolean zuinig() { return Meldingen.zuinig(MainActivity.this); }
         /** mag|accu vrijgesteld|laatste controle|volgende controle */
         @JavascriptInterface
         public String meldStand() {

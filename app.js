@@ -72,6 +72,7 @@ function saveState() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
   catch { memoryFallback = structuredClone(state); }
   if (typeof schedulePushSync === 'function') schedulePushSync();
+  if (typeof zetAchtergrond === 'function') zetAchtergrond();
 }
 let state = loadState();
 // De controle op de achtergrond kan intussen een nieuw rooster of nieuwe reizen hebben opgeslagen.
@@ -811,11 +812,18 @@ applyTheme();
 
 /* ---------- auto-refresh ---------- */
 let timer;
+/** Vertrekt je volgende trein pas over meer dan anderhalf uur, dan volstaat vernieuwen om de tien minuten. */
+function rustig(nu = Date.now()) {
+  if (nu - ververst > 10 * 60e3 || !laatste) return false;
+  const { heen, terug } = laatste.plan;
+  const volgende = [heen, terug].filter((k) => k?.keus && !k.weg).map((k) => +parseDate(k.keus.aDep)).filter((t) => t > nu);
+  return volgende.length > 0 && Math.min(...volgende) - nu > 90 * 60e3;
+}
 const liveVisible = () => document.visibilityState === 'visible' && $('#tab-live').classList.contains('active');
 function scheduleRefresh() {
   clearInterval(timer);
   const s = Number(state.settings.refreshSec);
-  if (s > 0) timer = setInterval(() => { if (liveVisible()) refreshLive(); }, s * 1000);
+  if (s > 0 && !document.hidden) timer = setInterval(() => { if (liveVisible() && !rustig()) refreshLive(); }, s * 1000);
 }
 document.addEventListener('visibilitychange', () => { if (liveVisible()) refreshLive(); });
 $('#btn-refresh').addEventListener('click', () => refreshLive());
