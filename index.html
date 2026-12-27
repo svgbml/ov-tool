@@ -118,6 +118,10 @@
         </div>
         <div>
           <h2>Reishistorie</h2>
+          <div id="kaart" class="hidden">
+            <button type="button" class="row-item action" id="kaart-haal"><span><b>OV-chipkaart koppelen</b><small id="kaart-uitleg" role="status"></small></span><svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+            <button type="button" class="row-item action" id="kaart-weg"><span><b>OV-chipkaart ontkoppelen</b><small>De app vergeet je inlog bij ov-chipkaart.nl</small></span><svg viewBox="0 0 24 24"><use href="#i-chevron"/></svg></button>
+          </div>
           <label class="row-item action"><span><b>Reizen inlezen</b><small id="terug-reizen">Csv van je OV-chipkaart of json van je OV-pas</small></span><svg viewBox="0 0 24 24"><use href="#i-plus"/></svg><input type="file" id="terug-csv" accept=".csv,.json,text/csv,application/json" multiple hidden></label>
           <a class="row-item action" href="https://www.ov-chipkaart.nl/" target="_blank" rel="noopener"><span><b>Reishistorie downloaden</b><small>Log in op ov-chipkaart.nl en download het transactieoverzicht als csv</small></span><svg viewBox="0 0 24 24"><use href="#i-chevron"/></svg></a>
           <div class="section">

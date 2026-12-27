@@ -616,5 +616,6 @@ renderBadge();
 scheduleRefresh();
 showTab(state.apiKey ? 'live' : 'instellingen');
 werkAgendaBij();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { werkAgendaBij(); zoekUpdate(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { werkAgendaBij(); zoekUpdate(); kaartVanzelf(); } });
 zoekUpdate();
+kaartVanzelf();

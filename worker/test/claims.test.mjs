@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../claims.js';
 
-const { Archief, beoordeel, claim, deadline, leesReizen, lijktTrein, normStation, vergoeding, wand } = globalThis.OVClaims;
+const { Archief, beoordeel, claim, deadline, leesReizen, leesTransacties, lijktTrein, normStation, vergoeding, wand } = globalThis.OVClaims;
 
 const KOP = '"Datum";"Check-in";"Vertrek";"Check-uit";"Bestemming";"Bedrag";"Transactie";"Klasse";"Product";"Opmerkingen";"Naam";"Kaartnummer"';
 const STUDENT = 'Student Week Vrij (2e klas)';
@@ -148,4 +148,20 @@ test('Worker geeft alleen geldige archiefmaanden door', async () => {
     assert.equal((await vraag('..%2Fandere')).status, 404);
     assert.deepEqual(gevraagd.map((u) => u.split('/').pop()), ['services-2026-11.csv.gz', 'services-2026-12.csv.gz']);
   } finally { globalThis.fetch = echt; }
+});
+test('transacties van ov-chipkaart.nl geven dezelfde ritten als de csv', () => {
+  const t = (soort, tijd, plek, van, extra = {}) => ({ kaart: 0, soort, tijd, plek, van, product: STUDENT, bedrag: null, ...extra });
+  const ritten = leesTransacties([ // nieuwste eerst, zoals de site ze geeft
+    t('Check-uit', '2026-11-04T00:20:10', 'Breda', 'Tilburg'),
+    t('Check-in', '2026-11-03T23:50:59', 'Tilburg'),
+    t('Check-uit', '2026-11-03T09:30:45', 'Breda', 'Tilburg', { bedrag: 4.1 }),
+    t('Check-in', '2026-11-03T09:00:00', 'Tilburg', undefined, { kaart: 1 }), // andere kaart
+    t('Check-in', '2026-11-03T08:00:32', 'Tilburg'),
+    t('Opladen', '2026-11-03T07:00:00', 'Tilburg'),
+    t('Check-in', 'onzin', 'Tilburg'),
+  ]);
+  assert.deepEqual(ritten.map((r) => r.id), ['2026-11-03|08:00|Tilburg|Breda', '2026-11-03|23:50|Tilburg|Breda']);
+  assert.equal(ritten[0].id, rit()[0].id); // een eerder ingelezen csv geeft geen dubbele reis
+  assert.equal(ritten[0].bedrag, 410);
+  assert.equal(ritten[1].uit - ritten[1].in, 30);
 });

@@ -203,8 +203,10 @@ async function metSlot(werk) {
 }
 
 $('#terug-maanden').addEventListener('click', (e) => {
-  if (!e.target.closest('#terug-haal')) return;
-  metSlot(async () => {
+  if (e.target.closest('#terug-haal')) zoekVertragingen();
+});
+function zoekVertragingen() {
+  return metSlot(async () => {
     let n = 0;
     for (const m of [...new Set(openRitten().map((r) => r.datum.slice(0, 7)))].sort()) {
       if (!gepubliceerd(m) || zelfOphalen(m)) continue;
@@ -217,7 +219,79 @@ $('#terug-maanden').addEventListener('click', (e) => {
     }
     terugStatus(`${meervoud(n, 'reis', 'reizen')} gecontroleerd.${mislukt.size ? ` Niet automatisch op te halen: ${[...mislukt].map(maandNaam).join(', ')}. Download die maand en lees het bestand in.` : ''}`);
   });
+}
+
+/* ---------- reizen vanzelf ophalen (Android-app) ---------- */
+const KAART_KEY = 'ovtool.kaart.v1'; // { gekoppeld, laatst, gecontroleerd, inloggen }
+let kaart = {};
+try { kaart = JSON.parse(localStorage.getItem(KAART_KEY)) || {}; } catch { /* leeg beginnen */ }
+let kaartBezig = false;
+function zetKaart(wijziging) {
+  kaart = wijziging ? { ...kaart, ...wijziging } : {};
+  try { localStorage.setItem(KAART_KEY, JSON.stringify(kaart)); } catch { /* geen opslag */ }
+  renderKaart();
+}
+function renderKaart() {
+  $('#kaart').classList.toggle('hidden', !ANDROID);
+  $('#kaart-weg').classList.toggle('hidden', !kaart.gekoppeld);
+  $('#kaart-haal').disabled = kaartBezig;
+  $('#kaart-haal b').textContent = kaartBezig ? 'Reizen ophalen…' : kaart.inloggen ? 'Opnieuw inloggen' : kaart.gekoppeld ? 'Nu ophalen' : 'OV-chipkaart koppelen';
+  $('#kaart-uitleg').textContent = kaart.inloggen ? 'Je inlog bij ov-chipkaart.nl is verlopen. Log in om nieuwe reizen op te halen.'
+    : kaart.laatst ? `Laatst opgehaald: ${new Date(kaart.laatst).toLocaleString('nl-NL', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}`
+    : 'Je logt in op ov-chipkaart.nl; daarna haalt de app je reizen van de laatste drie maanden op.';
+}
+function haalKaart(metInloggen) {
+  if (kaartBezig) return;
+  kaartBezig = true;
+  renderKaart();
+  window.OVAndroid.haalReizen(metInloggen);
+}
+// Wordt door de app aangeroepen met de stand van android/app/ophalen.js.
+window.ovReizen = (tekst) => {
+  kaartBezig = false;
+  let uit = {};
+  try { uit = JSON.parse(tekst); } catch { /* behandeld als fout */ }
+  if (uit.stand !== 'klaar' || !Array.isArray(uit.transacties)) {
+    if (uit.stand === 'inloggen') zetKaart({ inloggen: true });
+    else {
+      renderKaart();
+      if (uit.stand !== 'dicht') $('#kaart-uitleg').textContent = 'Ophalen is niet gelukt. Probeer het later opnieuw, of lees een csv in.';
+    }
+    controleerVanzelf();
+    return;
+  }
+  let nieuw = 0;
+  for (const r of C.leesTransacties(uit.transacties)) if (!terug.ritten[r.id]) { terug.ritten[r.id] = r; nieuw++; }
+  bewaarTerug();
+  zetKaart({ gekoppeld: true, inloggen: false, laatst: Date.now() });
+  renderTerug();
+  if (nieuw) toast(`${meervoud(nieuw, 'nieuwe reis', 'nieuwe reizen')} opgehaald`);
+  controleerVanzelf(nieuw > 0);
+};
+// Vertragingen opzoeken kost ongeveer 35 MB per maand: vanzelf alleen zonder datalimiet en hooguit één keer per dag.
+async function controleerVanzelf(nu) {
+  if (!ANDROID || bezig || !window.OVAndroid.onbeperkt() || (!nu && Date.now() - (kaart.gecontroleerd || 0) < 864e5)) return;
+  if (!openRitten().some((r) => gepubliceerd(r.datum.slice(0, 7)))) return;
+  const eerst = new Set(openClaims().map(({ r }) => r.id));
+  zetKaart({ gecontroleerd: Date.now() });
+  await zoekVertragingen();
+  const erbij = openClaims().filter(({ r }) => !eerst.has(r.id)).length;
+  if (erbij) toast(`${meervoud(erbij, 'reis', 'reizen')} waarvoor je geld terug kunt vragen`, { label: 'Bekijken', fn: () => showTab('terug') });
+}
+function kaartVanzelf() {
+  if (!ANDROID) return;
+  if (kaart.gekoppeld && !kaart.inloggen && Date.now() - (kaart.laatst || 0) > 12 * 36e5) haalKaart(false);
+  else if (!kaartBezig) controleerVanzelf();
+}
+$('#kaart-haal').addEventListener('click', () => haalKaart(true));
+$('#kaart-weg').addEventListener('click', () => {
+  window.OVAndroid.vergeetKaart();
+  kaartBezig = false;
+  zetKaart(null);
+  toast('OV-chipkaart ontkoppeld. Je opgehaalde reizen blijven staan.');
 });
+renderKaart();
+
 $('#terug-maanden').addEventListener('change', (e) => {
   if (e.target.id !== 'terug-archief') return;
   const bestanden = [...e.target.files];

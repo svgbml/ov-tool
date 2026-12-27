@@ -22,6 +22,7 @@ actuele vertrektijden, vertraging, uitval, storingen/werkzaamheden en een **alte
 ## Geld terug bij vertraging
 1. Download je transactieoverzicht als csv op [ov-chipkaart.nl](https://www.ov-chipkaart.nl/) en lees het in bij *Geld terug*. Naam en kaartnummer worden niet bewaard.
 2. Zoek de vertragingen op. Die komen uit het [treinarchief van Rijden de Treinen](https://www.rijdendetreinen.nl/en/open-data/train-archive) (CC BY 4.0), dat per maand verschijnt, begin volgende maand. Met de Worker gaat dat met één knop; zonder Worker download je het maandbestand zelf en lees je het in.
+   In de Android-app hoeven stap 1 en 2 niet met de hand: na *OV-chipkaart koppelen* log je in op ov-chipkaart.nl en haalt de app je reizen op, daarna bij het openen hooguit elke 12 uur zolang je inlog geldig is. De app leest je wachtwoord niet en bewaart geen kaartnummer. Vertragingen zoekt hij vanzelf op bij een verbinding zonder datalimiet. Dit gebruikt de interne adressen van de site en kan stoppen als ov-chipkaart.nl verandert.
 3. Controleer de claim en dien hem in via Mijn NS. De app dient zelf niets in en vraagt niet om je inloggegevens.
 
 **Berekening.** Vanaf je check-in zoekt de app de vroegst mogelijke aankomst volgens de dienstregeling en de vroegst mogelijke werkelijke aankomst, met overstappen. Het verschil is de vertraging. Checkte je eerder uit, dan telt die tijd. Lang op het station blijven telt dus niet mee.

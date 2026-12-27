@@ -20,6 +20,7 @@ fi
 rm -rf "$uit"; mkdir -p "$uit/assets/web" "$uit/klassen" "$uit/dex"
 cd "$wortel"
 cp -r index.html style.css claims.js planning.js agenda.js app.js terug.js vandaag.js manifest.webmanifest fonts icons "$uit/assets/web/"
+cp "$hier/ophalen.js" "$uit/assets/"
 "${BT}aapt2" compile --dir "$hier/res" -o "$uit/res.zip"
 "${BT}aapt2" link -I "$JAR" --manifest "$hier/AndroidManifest.xml" -A "$uit/assets" -o "$uit/leeg.apk" \
   --min-sdk-version 26 --target-sdk-version 34 --version-code "${APP_CODE:-1}" --version-name "${APP_VERSION:-1.0.0}" "$uit/res.zip"
