@@ -1,6 +1,6 @@
 // Service worker: app-shell offline beschikbaar; NS-API-verzoeken gaan altijd naar het netwerk.
-const CACHE = 'ovtool-v5';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/badge-96.png'];
+const CACHE = 'ovtool-v6';
+const SHELL = ['./', 'index.html', 'style.css', 'claims.js', 'app.js', 'terug.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -10,7 +10,7 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   // netwerk eerst, cache als terugval (zo krijg je updates meteen)
   e.respondWith(
     fetch(e.request)
