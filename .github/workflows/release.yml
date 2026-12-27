@@ -1,0 +1,25 @@
+name: Release
+
+# Zet elke nieuwe versie uit android/uitgave als release op GitHub.
+# Bestaat de release van die versie al, dan gebeurt er niets.
+on:
+  push:
+    branches: [main]
+    paths:
+      - android/uitgave/versie.json
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash android/release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
