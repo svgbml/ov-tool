@@ -13,6 +13,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -27,6 +28,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -50,6 +52,7 @@ public class MainActivity extends Activity {
     private static final String INSTALLATIE = "io.github.svgbml.ovtool.app.INSTALLATIE";
 
     private WebView web;
+    private Reizen reizen;
     private ValueCallback<Uri[]> kiezer;
     private String teBewaren;
     private volatile boolean werktBij;
@@ -79,7 +82,12 @@ public class MainActivity extends Activity {
         else registerReceiver(installatie, filter);
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#F1F6F7"));
-        setContentView(web);
+        FrameLayout bak = new FrameLayout(this);
+        bak.addView(web);
+        setContentView(bak);
+        reizen = new Reizen(this, bak, new Reizen.Melder() {
+            @Override public void meld(String stand) { web.evaluateJavascript("window.ovReizen && ovReizen(" + stand + ")", null); }
+        });
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -104,11 +112,12 @@ public class MainActivity extends Activity {
     protected void onResume() { super.onResume(); web.onResume(); }
 
     @Override
-    protected void onDestroy() { unregisterReceiver(installatie); web.destroy(); super.onDestroy(); }
+    protected void onDestroy() { unregisterReceiver(installatie); reizen.opruimen(); web.destroy(); super.onDestroy(); }
 
     /** Terug sluit eerst een open venster of gaat naar Vandaag, en verlaat daarna de app. */
     @Override
     public void onBackPressed() {
+        if (reizen.terug()) return;
         web.evaluateJavascript("window.ovTerug ? ovTerug() : false", new ValueCallback<String>() {
             @Override public void onReceiveValue(String r) { if (!"true".equals(r)) moveTaskToBack(true); }
         });
@@ -230,6 +239,24 @@ public class MainActivity extends Activity {
 
     /** Wat de webapp aan de app kan vragen. Alleen de meegeleverde pagina wordt hier geladen. */
     private final class Brug {
+        /** Haalt de reishistorie van ov-chipkaart.nl op; het antwoord komt binnen bij ovReizen(). */
+        @JavascriptInterface
+        public void haalReizen(final boolean metInloggen) {
+            runOnUiThread(new Runnable() { @Override public void run() { reizen.begin(metInloggen); } });
+        }
+
+        @JavascriptInterface
+        public void vergeetKaart() {
+            runOnUiThread(new Runnable() { @Override public void run() { reizen.vergeet(); } });
+        }
+
+        /** Is de verbinding zonder datalimiet? Alleen dan zoekt de app vertragingen vanzelf op. */
+        @JavascriptInterface
+        public boolean onbeperkt() {
+            ConnectivityManager c = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            return c != null && c.getActiveNetworkInfo() != null && !c.isActiveNetworkMetered();
+        }
+
         @JavascriptInterface
         public String versie() {
             try {
