@@ -554,6 +554,49 @@ lesForm.addEventListener('submit', (e) => {
   if ($('#tab-live').classList.contains('active')) refreshLive(); else renderTrajecten();
 });
 
+/* ---------- updates van de Android-app ---------- */
+const [appCode, appNaam] = ANDROID ? window.OVAndroid.versie().split('|') : [];
+let nieuweVersie = null;
+const UPDATE_TEKST = {
+  toestemming: 'Zet "Toestaan van deze bron" aan, ga terug en kies opnieuw Bijwerken.',
+  ophalen: 'Nieuwe versie ophalen',
+  bevestigen: 'Bevestig de update in het venster van Android. Open de app daarna opnieuw.',
+  afgebroken: 'De update is niet geïnstalleerd.',
+  'past-niet': 'Android weigert deze update. Je hebt een app met een andere handtekening.',
+  mislukt: 'Bijwerken is niet gelukt. Probeer het later opnieuw.',
+};
+window.ovUpdate = (stand) => {
+  $('#versie-uitleg').textContent = UPDATE_TEKST[stand] || '';
+  $('#btn-update').disabled = stand === 'ophalen';
+  if (stand !== 'ophalen') toast(UPDATE_TEKST[stand], null, 6000);
+};
+const werkAppBij = () => window.OVAndroid.werkBij(nieuweVersie.sha256);
+async function zoekUpdate(zelf) {
+  if (!ANDROID) return;
+  let vorige = 0;
+  try { vorige = Number(localStorage.getItem('ovtool.update')) || 0; } catch { /* geen opslag */ }
+  if (!zelf && Date.now() - vorige < 24 * UUR) return;
+  try {
+    const res = await fetch('/update');
+    if (!res.ok && res.status !== 404) throw new Error();
+    const v = res.ok ? await res.json() : { code: 0 };
+    try { localStorage.setItem('ovtool.update', Date.now()); } catch { /* geen opslag */ }
+    nieuweVersie = Number(v.code) > Number(appCode) && /^[0-9a-f]{64}$/.test(v.sha256) ? v : null;
+  } catch {
+    if (zelf) $('#versie-uitleg').textContent = 'Zoeken is niet gelukt. Controleer je internetverbinding.';
+    return;
+  }
+  $('#btn-update').textContent = nieuweVersie ? 'Bijwerken' : 'Zoeken';
+  $('#btn-update').className = `btn ${nieuweVersie ? 'primary' : 'secondary'}`;
+  $('#versie-uitleg').textContent = nieuweVersie ? `Versie ${nieuweVersie.versie} is beschikbaar. ${nieuweVersie.nieuw || ''}` : 'Dit is de nieuwste versie';
+  if (nieuweVersie && !zelf) toast(`Versie ${nieuweVersie.versie} is beschikbaar`, { label: 'Bijwerken', fn: werkAppBij });
+}
+if (ANDROID) {
+  $('#app-versie').classList.remove('hidden');
+  $('#versie-nu').textContent = `Versie ${appNaam}`;
+  $('#btn-update').addEventListener('click', () => (nieuweVersie ? werkAppBij() : zoekUpdate(true)));
+}
+
 /* ---------- terugknop van de Android-app ---------- */
 window.ovTerug = () => {
   if (!lesBlad.classList.contains('hidden')) { sluitLes(); return true; }
@@ -573,4 +616,5 @@ renderBadge();
 scheduleRefresh();
 showTab(state.apiKey ? 'live' : 'instellingen');
 werkAgendaBij();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) werkAgendaBij(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { werkAgendaBij(); zoekUpdate(); } });
+zoekUpdate();

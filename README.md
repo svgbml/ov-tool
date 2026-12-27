@@ -40,7 +40,11 @@ Testen: `cd worker && npm test`.
 3. Telefoon/pc: via het browsermenu "Installeren" / "Toevoegen aan beginscherm".
 
 ## Android-app
-`android/app` bevat een losse Android-app (Android 8 of nieuwer) met de webapp erin. Die heeft geen eigen server nodig: de app haalt de gegevens van NS en van het treinarchief zelf op. Meldingen terwijl de app dicht is zitten er nog niet in. Bouwen: zie `android/app/build.sh`. Bewaar de sleutel waarmee je ondertekent buiten deze repository; een update installeert alleen met dezelfde sleutel.
+`android/app` bevat een losse Android-app (Android 8 of nieuwer) met de webapp erin. Die heeft geen eigen server nodig: de app haalt de gegevens van NS en van het treinarchief zelf op. Meldingen terwijl de app dicht is zitten er nog niet in. Bouwen: zie `android/app/build.sh`.
+
+**Updates.** De app zoekt één keer per dag, of via *Instellingen → App-versie*, in `android/uitgave` op de hoofdtak van deze repository. Is de versie daar hoger, dan haalt de app die op, controleert de controlesom en laat Android om bevestiging vragen. Android weigert een update met een andere handtekening. Een nieuwe uitgave maak je met een hoger `APP_CODE`; na samenvoegen met `main` krijgen gebruikers hem aangeboden.
+
+ Bewaar de sleutel waarmee je ondertekent buiten deze repository; een update installeert alleen met dezelfde sleutel.
 
 De oudere variant in `android/build-apk.sh` opent de website en werkt alleen als de Worker online staat.
 

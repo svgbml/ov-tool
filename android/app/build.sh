@@ -30,4 +30,8 @@ naar_dex "$uit"/klassen/nl/ovtool/*.class
 export KS_PASS
 "${BT}apksigner" sign --ks "$KEYSTORE" --ks-pass env:KS_PASS --out "$hier/../OV-tool.apk" "$uit/lijn.apk"
 "${BT}apksigner" verify --print-certs "$hier/../OV-tool.apk"
-echo "Klaar: android/OV-tool.apk"
+# De app zoekt updates in android/uitgave op de hoofdtak: wat daar samengevoegd wordt, krijgt iedereen aangeboden.
+mkdir -p "$hier/../uitgave"; cp "$hier/../OV-tool.apk" "$hier/../uitgave/OV-tool.apk"
+printf '{"code":%s,"versie":"%s","sha256":"%s","nieuw":"%s"}\n' "${APP_CODE:-1}" "${APP_VERSION:-1.0.0}" \
+  "$(sha256sum "$hier/../OV-tool.apk" | cut -d' ' -f1)" "${NIEUW:-}" > "$hier/../uitgave/versie.json"
+echo "Klaar: android/OV-tool.apk en android/uitgave"

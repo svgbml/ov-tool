@@ -1,13 +1,22 @@
 package nl.ovtool;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
@@ -38,14 +47,36 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int KIES = 1;
     private static final int BEWAAR = 2;
+    private static final String INSTALLATIE = "io.github.svgbml.ovtool.app.INSTALLATIE";
 
     private WebView web;
     private ValueCallback<Uri[]> kiezer;
     private String teBewaren;
+    private volatile boolean werktBij;
+
+    /** Android meldt hier hoe het installeren van een update verloopt. */
+    private final BroadcastReceiver installatie = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            int stand = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            if (stand == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent vraag = i.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (vraag != null) startActivity(vraag);
+                return;
+            }
+            werktBij = false;
+            if (stand == PackageInstaller.STATUS_FAILURE_ABORTED) meldUpdate("afgebroken");
+            else if (stand == PackageInstaller.STATUS_FAILURE_CONFLICT || stand == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) meldUpdate("past-niet");
+            else if (stand != PackageInstaller.STATUS_SUCCESS) meldUpdate("mislukt");
+        }
+    };
 
     @Override
     protected void onCreate(Bundle staat) {
         super.onCreate(staat);
+        IntentFilter filter = new IntentFilter(INSTALLATIE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(installatie, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(installatie, filter);
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#F1F6F7"));
         setContentView(web);
@@ -73,7 +104,7 @@ public class MainActivity extends Activity {
     protected void onResume() { super.onResume(); web.onResume(); }
 
     @Override
-    protected void onDestroy() { web.destroy(); super.onDestroy(); }
+    protected void onDestroy() { unregisterReceiver(installatie); web.destroy(); super.onDestroy(); }
 
     /** Terug sluit eerst een open venster of gaat naar Vandaag, en verlaat daarna de app. */
     @Override
@@ -174,10 +205,57 @@ public class MainActivity extends Activity {
         } else super.onActivityResult(vraag, uitslag, data);
     }
 
+    /** Vertelt de webapp hoe de update verloopt. */
+    private void meldUpdate(final String stand) {
+        runOnUiThread(new Runnable() { @Override public void run() {
+            web.evaluateJavascript("window.ovUpdate && ovUpdate('" + stand + "')", null);
+        } });
+    }
+
+    /** Biedt de opgehaalde app aan Android aan. Android vraagt om toestemming en weigert een app met een andere handtekening. */
+    private void installeer(byte[] apk) throws IOException {
+        PackageInstaller in = getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        p.setAppPackageName(getPackageName());
+        int nummer = in.createSession(p);
+        try (PackageInstaller.Session s = in.openSession(nummer)) {
+            try (OutputStream o = s.openWrite("ov-tool", 0, apk.length)) { o.write(apk); s.fsync(o); }
+            int vlaggen = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            Intent terug = new Intent(INSTALLATIE).setPackage(getPackageName());
+            s.commit(PendingIntent.getBroadcast(this, nummer, terug, vlaggen).getIntentSender());
+        }
+    }
+
     private void melding(String t) { Toast.makeText(this, t, Toast.LENGTH_SHORT).show(); }
 
     /** Wat de webapp aan de app kan vragen. Alleen de meegeleverde pagina wordt hier geladen. */
     private final class Brug {
+        @JavascriptInterface
+        public String versie() {
+            try {
+                PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
+                return p.versionCode + "|" + p.versionName;
+            } catch (PackageManager.NameNotFoundException e) { return "0|"; }
+        }
+
+        /** Haalt de nieuwste uitgave op en laat Android die installeren. */
+        @JavascriptInterface
+        public void werkBij(final String sha256) {
+            if (werktBij) return;
+            if (!getPackageManager().canRequestPackageInstalls()) {
+                meldUpdate("toestemming");
+                try { startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); }
+                catch (ActivityNotFoundException e) { meldUpdate("mislukt"); }
+                return;
+            }
+            werktBij = true;
+            meldUpdate("ophalen");
+            new Thread(new Runnable() { @Override public void run() {
+                try { installeer(Uitgave.haal(Uitgave.MAP + "OV-tool.apk", sha256)); meldUpdate("bevestigen"); }
+                catch (IOException | RuntimeException e) { werktBij = false; meldUpdate("mislukt"); }
+            } }).start();
+        }
+
         @JavascriptInterface
         public void kopieer(final String tekst) {
             runOnUiThread(new Runnable() { @Override public void run() {
