@@ -90,6 +90,11 @@
       else if (basis.in !== null) ins.push(basis);
     }
 
+    return koppel(ins, uits);
+  }
+
+  // Zoekt bij elke uitcheck de check-in die erbij hoort.
+  function koppel(ins, uits) {
     const ritten = [];
     const gebruikt = new Set();
     for (const u of uits.sort((a, b) => a.uit - b.uit)) {
@@ -108,6 +113,19 @@
       ritten.push(maakRit({ ...u, in: i.in, product: u.product || i.product }));
     }
     return ritten;
+  }
+
+  // Transacties zoals android/app/ophalen.js ze van ov-chipkaart.nl haalt.
+  function leesTransacties(lijst) {
+    const ins = [], uits = [];
+    for (const t of lijst) {
+      const moment = wandIso(t.tijd);
+      if (moment === null || !Number.isFinite(moment) || !t.plek) continue;
+      const basis = { in: null, uit: null, van: '', naar: '', kaart: t.kaart, product: String(t.product || ''), bedrag: Math.round(Math.abs(Number(t.bedrag) || 0) * 100) };
+      if (t.soort === 'Check-in') ins.push({ ...basis, in: moment, van: String(t.plek) });
+      else if (t.soort === 'Check-uit' && t.van) uits.push({ ...basis, uit: moment, van: String(t.van), naar: String(t.plek) });
+    }
+    return koppel(ins, uits);
   }
 
   // Ritten van een OV-pas of betaalpas zoals de OVpay-website ze ophaalt, of zoals ovpay.py ze bewaart.
@@ -313,6 +331,6 @@
   const ARCHIEF_URL = (maand) => `https://opendata.rijdendetreinen.nl/public/services/services-${maand}.csv.gz`;
 
   globalThis.OVClaims = {
-    REGELS, ARCHIEF_URL, Archief, beoordeel, claim, deadline, leesReizen, lijktTrein, nlDatum, normStation, tijdVan, vergoeding, wand,
+    REGELS, ARCHIEF_URL, Archief, beoordeel, claim, deadline, leesReizen, leesTransacties, lijktTrein, nlDatum, normStation, tijdVan, vergoeding, wand,
   };
 })();
