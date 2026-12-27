@@ -276,7 +276,7 @@ async function toonDag(mijn) {
     const thuis = onthoud.dag === P.isoDag(nu) && onthoud.terug && nu >= parseDate(onthoud.terug.aArr);
     if (keuze && zelfdeDag(keuze.dag, nu) && nu > keuze.les.eind && (thuis || nu - keuze.les.eind > 3 * UUR)) keuze = P.volgendeLes(state.rooster, P.plusDagen(nu, 1));
   }
-  if (!keuze) return geenLes('Geen les gevonden', 'De komende twee weken staat er geen les in je rooster.', roosterKnop);
+  if (!keuze) return geenLes('Geen les gevonden', 'De komende tien weken staat er geen les in je rooster.', roosterKnop);
   if (!keuze.les) return geenLes('Geen les', 'Voor deze dag staat er niets in je rooster.', '<button type="button" class="btn secondary" data-lestijd>Lestijd toevoegen</button>', datumLang(keuze.dag));
   if (!state.apiKey) {
     leeg(datumLang(keuze.dag), `Les van ${tijd(keuze.les.start)} tot ${tijd(keuze.les.eind)}`, 'Je treinen verschijnen zodra je een NS API-sleutel hebt ingevuld.');
@@ -405,6 +405,7 @@ function renderRooster() {
     const strook = l ? `<i class="les" style="left:${((toMin(l.start) - b[0]) / (b[1] - b[0])) * 100}%;width:${((toMin(l.eind) - toMin(l.start)) / (b[1] - b[0])) * 100}%"></i>` : '';
     return `<button type="button" class="rooster-rij" data-weekdag="${d}" aria-label="${DAG_LANG[d]}, ${l ? `les ${l.start} tot ${l.eind}` : 'geen les'}, wijzigen"><b>${DAGEN[d]}</b><span class="balk"><span class="balk-in">${strook}</span></span><span>${l ? `${l.start} – ${l.eind}` : 'geen les'}</span>${icon('chevron')}</button>`;
   }).join('');
+  renderAgenda();
   const f = $('#rooster-form');
   f.heen.innerHTML = state.trajecten.map((t) => `<option value="${esc(t.id)}">${esc(t.van.naam)} naar ${esc(t.naar.naam)}</option>`).join('');
   f.heen.value = routes?.heen.id || '';
@@ -442,16 +443,82 @@ $('#rooster-los').addEventListener('click', (e) => {
   bewaarRooster({ uitzonderingen });
 });
 
+/* ---------- lesrooster uit een agenda ---------- */
+const kortDag = (d) => new Date(`${d}T12:00`).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' });
+function renderAgenda() {
+  const a = state.rooster.agenda;
+  $('#agenda-link-rij').classList.toggle('hidden', !ANDROID);
+  $('#agenda-link').value = a?.link || '';
+  $('#agenda-uitleg').textContent = a ? `Je agenda geldt van ${kortDag(a.van)} t/m ${kortDag(a.tot)}. Voor andere dagen geldt het weekrooster hieronder.` : 'Lees je lesrooster in, of vul hieronder per weekdag je lestijd in.';
+  if (!a) { $('#agenda-stand').innerHTML = ''; return; }
+  const namen = new Map();
+  for (const i of a.items) namen.set(i.naam, (namen.get(i.naam) || 0) + 1);
+  const open = $('#agenda-stand details')?.open ? ' open' : '';
+  $('#agenda-stand').innerHTML = `<p class="hint${a.fout ? ' let' : ''}">${a.fout ? 'Bijwerken is niet gelukt. Dit is de versie' : 'Ingelezen'} van ${new Date(a.gelezen).toLocaleString('nl-NL', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.</p>
+    <details class="agenda-namen"${open}><summary>Welke afspraken tellen mee (${namen.size - a.uit.filter((n) => namen.has(n)).length} van ${namen.size})</summary>
+    ${[...namen].map(([n, x]) => `<label><input type="checkbox" value="${esc(n)}"${a.uit.includes(n) ? '' : ' checked'}><span>${esc(n)}</span><small>${x}×</small></label>`).join('')}</details>
+    <button type="button" class="btn ghost" id="agenda-weg">Agenda verwijderen</button>`;
+}
+function neemAgenda(tekst, bron, link = '') {
+  const vorige = state.rooster.agenda;
+  const uit = vorige?.uit || [];
+  bewaarRooster({ agenda: { ...OVAgenda.lees(tekst), uit, bron, link, gelezen: Date.now() } });
+  renderTrajecten();
+}
+$('#agenda-bestand').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    neemAgenda(await f.text(), f.name);
+    toast('Lesrooster ingelezen');
+  } catch (err) { toast(err.message); }
+});
+// Alleen in de Android-app: een webpagina mag een agenda op een andere site niet ophalen.
+async function haalAgenda(link) {
+  const res = await fetch(`/agenda?${encodeURIComponent(link)}`);
+  if (!res.ok) throw new Error('De agendalink is niet op te halen.');
+  neemAgenda(await res.text(), 'link', link);
+}
+$('#agenda-link-rij').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const link = $('#agenda-link').value.trim().replace(/^webcals?:\/\//i, 'https://');
+  if (!/^https:\/\/[^/\s]+\/\S*$/.test(link)) { toast('Plak een agendalink die begint met https:// of webcal://'); return; }
+  const knop = $('#agenda-link-rij button');
+  knop.disabled = true;
+  try { await haalAgenda(link); toast('Lesrooster ingelezen'); } catch (err) { toast(err.message); }
+  knop.disabled = false;
+});
+async function werkAgendaBij() {
+  const a = state.rooster.agenda;
+  if (!ANDROID || !a?.link || Date.now() - a.gelezen < 6 * UUR) return;
+  try { await haalAgenda(a.link); } catch {
+    if (state.rooster.agenda) bewaarRooster({ agenda: { ...state.rooster.agenda, fout: true } });
+    return;
+  }
+  if ($('#tab-live').classList.contains('active')) refreshLive();
+}
+$('#agenda-stand').addEventListener('change', (e) => {
+  const uit = $$('input:not(:checked)', $('#agenda-stand')).map((i) => i.value);
+  bewaarRooster({ agenda: { ...state.rooster.agenda, uit } });
+});
+$('#agenda-stand').addEventListener('click', (e) => {
+  if (e.target.id !== 'agenda-weg') return;
+  const { agenda } = state.rooster;
+  bewaarRooster({ agenda: null });
+  toast('Agenda verwijderd', { label: 'Ongedaan maken', fn: () => bewaarRooster({ agenda }) });
+});
+
 const lesBlad = $('#les-blad');
 const lesForm = $('#les-form');
 let lesDag = null;
 function openLes(dag, perDatum) {
   lesDag = dag;
   const r = state.rooster;
-  const l = perDatum ? r.uitzonderingen[P.isoDag(dag)] ?? r.dagen[dag.getDay()] : r.dagen[dag.getDay()];
-  const nieuw = !l || l === 'vrij';
+  const l = perDatum ? P.lestijd(r, dag) : r.dagen[dag.getDay()];
+  const nieuw = !l;
   $('#les-kop').textContent = perDatum ? datumLang(dag) : `Elke ${DAG_LANG[dag.getDay()]}`;
-  $('#les-bereik').classList.toggle('hidden', !perDatum);
+  $('#les-bereik').classList.toggle('hidden', !perDatum || P.inAgenda(r, dag)); // de agenda gaat voor het weekrooster
   $('#les-elke').textContent = `Elke ${DAG_LANG[dag.getDay()]}`;
   lesForm.bereik.value = perDatum ? 'dag' : 'week';
   lesForm.les.checked = perDatum ? !nieuw : true;
@@ -505,3 +572,5 @@ smal.addEventListener?.('change', () => { if (liveVisible()) refreshLive(); });
 renderBadge();
 scheduleRefresh();
 showTab(state.apiKey ? 'live' : 'instellingen');
+werkAgendaBij();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) werkAgendaBij(); });

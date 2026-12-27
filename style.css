@@ -315,6 +315,20 @@ svg.om { transform: rotate(180deg); }
 .rooster-rij .balk-in { border-radius: 8px; }
 .rooster-rij > span:nth-of-type(2) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rooster-rij svg { width: 18px; height: 18px; color: var(--muted); }
+#agenda-stand:not(:empty) { padding: 12px 0; }
+#agenda-stand .hint.let { color: var(--bad); }
+.agenda-namen summary { font-weight: 700; padding: 10px 0; cursor: pointer; }
+.agenda-namen label { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.agenda-namen span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agenda-namen small { color: var(--muted); }
+.agenda-namen input { width: 20px; height: 20px; accent-color: var(--les); flex: none; }
+#agenda-weg { padding-left: 0; }
+.agenda-link { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.agenda-link.hidden { display: none; }
+.agenda-link label { display: flex; flex-direction: column; }
+.agenda-link small { color: var(--muted); font-size: .84rem; }
+.agenda-link > span { display: flex; gap: 8px; margin-top: 10px; }
+.agenda-link input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; min-height: 48px; }
 .los-rij { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px; }
 .bereik { border: 0; margin: 8px 0; padding: 0; }
