@@ -1,6 +1,8 @@
 node_modules
 project/
+bouw/
 *.apk
+!uitgave/OV-tool.apk
 *.keystore
 .kspass
 *.idsig

@@ -5,7 +5,7 @@ const root = new URL('../', import.meta.url).pathname;
 const out = new URL('./public/', import.meta.url).pathname;
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out + '.well-known', { recursive: true });
-for (const f of ['index.html', 'style.css', 'claims.js', 'app.js', 'terug.js', 'sw.js', 'manifest.webmanifest', 'icons']) {
+for (const f of ['index.html', 'style.css', 'claims.js', 'planning.js', 'agenda.js', 'app.js', 'terug.js', 'vandaag.js', 'fonts', 'sw.js', 'manifest.webmanifest', 'icons']) {
   cpSync(root + f, out + f, { recursive: true });
 }
 const cfg = JSON.parse(readFileSync(new URL('./android.json', import.meta.url)));

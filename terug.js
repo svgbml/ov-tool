@@ -31,9 +31,16 @@ let bezig = false;
 const mislukt = new Set(); // maanden die niet automatisch op te halen zijn
 // Een maand verschijnt pas na afloop in het archief, rond de vierde van de volgende maand.
 const gepubliceerd = (m) => m < vandaagIso().slice(0, 7);
-const zelfOphalen = (m) => !pushConfigured() || mislukt.has(m); // zonder Worker moet de gebruiker zelf downloaden
+const zelfOphalen = (m) => (!ANDROID && !pushConfigured()) || mislukt.has(m); // zonder Worker of Android-app moet de gebruiker zelf downloaden
+
+const openClaims = () => alleRitten().map((r) => ({ r, c: C.claim(r, r.uitslag, vandaagIso()) })).filter(({ r, c }) => c && !r.stand && !c.verlopen);
+function renderBadge() {
+  const n = openClaims().length;
+  $$('.nav-badge').forEach((b) => { b.textContent = n; b.classList.toggle('hidden', !n); b.setAttribute('aria-label', meervoud(n, 'openstaande claim', 'openstaande claims')); });
+}
 
 function renderTerug() {
+  renderBadge();
   const claims = alleRitten().map((r) => ({ r, c: C.claim(r, r.uitslag, vandaagIso()) })).filter((x) => x.c);
   const open = claims.filter(({ r, c }) => !r.stand && !c.verlopen).sort((a, b) => a.c.uiterlijk.localeCompare(b.c.uiterlijk));
   const klaar = claims.filter(({ r }) => r.stand);
@@ -52,8 +59,10 @@ function renderTerug() {
   const leeg = !ritten.length ? ['Nog geen reizen', 'Lees hieronder eerst je reishistorie in.']
     : gecontroleerd ? ['Geen openstaande claims', `${meervoud(gecontroleerd, 'treinreis', 'treinreizen')} gecontroleerd.`]
     : ['Nog niet gecontroleerd', 'Zoek hieronder de treinvertragingen bij je reizen op.'];
-  $('#terug-lijst').innerHTML = (open.length ? open.map(claimKaart).join('')
-    : `<div class="notice info">${icon('info')}<div><strong>${leeg[0]}</strong><p>${leeg[1]}</p></div></div>`)
+  const zeker = open.reduce((n, { c }) => n + (c.cent || 0), 0);
+  $('#terug-titel').textContent = !open.length ? leeg[0] : zeker ? `Je kunt ${euro(zeker)} terugvragen` : `Je kunt ${meervoud(open.length, 'reis', 'reizen')} indienen`;
+  $('#terug-uitleg').textContent = open.length ? `${meervoud(open.length, 'reis', 'reizen')} van de ${gecontroleerd} die gecontroleerd zijn, ${open.length === 1 ? 'kwam' : 'kwamen'} minstens ${C.REGELS.drempel} minuten te laat aan.` : leeg[1];
+  $('#terug-lijst').innerHTML = open.map(claimKaart).join('')
     + (klaar.length ? `<details class="other"><summary>${meervoud(klaar.length, 'afgehandelde reis', 'afgehandelde reizen')}</summary>${klaar.map(klaarRij).join('')}</details>` : '');
 
   const trein = ritten.filter(C.lijktTrein).length;
@@ -94,17 +103,17 @@ function claimKaart({ r, c }) {
     !c.zeker && c.cent !== null && 'Je betaalde zelf een deel van de rit. NS bepaalt het precieze bedrag.',
   ].filter(Boolean);
   const dagen = Math.round((Date.parse(c.uiterlijk) - Date.parse(vandaagIso())) / 864e5);
-  return `<article class="tcard" data-rit="${esc(r.id)}">
-    <div class="tcard-top">
-      <div class="tcard-head">
-        <div class="route"><span>${esc(r.van)}</span>${icon('arrow')}<span>${esc(r.naar)}</span></div>
-        <span class="chip bad">+${u.vertraging} min</span>
-      </div>
-      <div class="tcard-meta">${esc(datumNaam(r.datum))} · ingecheckt ${C.tijdVan(r.in)}, uitgecheckt ${C.tijdVan(r.uit)}</div>
-    </div>
+  const lang = u.aankomst - r.in;
+  const strook = (label, tot, extra = '') => `<div class="claim-strook"><span>${label}</span><span class="spoor"><i style="width:${Math.max(30, (tot / lang) * 100).toFixed(1)}%">${extra}<b>aan ${C.tijdVan(r.in + tot)}</b></i></span></div>`;
+  const plan = u.gepland - r.in;
+  return `<article class="claim" data-rit="${esc(r.id)}">
+    <div class="claim-kop"><h2>${esc(r.van)} naar ${esc(r.naar)}</h2><b>${esc(bedragTekst(c))}</b></div>
+    <p class="claim-datum">${esc(datumNaam(r.datum))}, ingecheckt ${C.tijdVan(r.in)}, uitgecheckt ${C.tijdVan(r.uit)}</p>
+    ${strook('Gepland', plan)}
+    ${strook('Werkelijk', lang, `<em style="left:${((plan / lang) * 100).toFixed(1)}%"></em>`)}
+    <p class="claim-laat">${u.vertraging} minuten te laat</p>
     <div class="claim-body">
-      <div class="claim-bedrag"><b>${esc(bedragTekst(c))}</b><small class="${dagen <= 14 ? 'dringend' : ''}">Indienen t/m ${esc(datumNaam(c.uiterlijk))}</small></div>
-      <p>Geplande aankomst ${C.tijdVan(u.gepland)}, werkelijk ${C.tijdVan(u.aankomst)}. Eerste geplande reis na je check-in: ${u.delen.map((d) => `${esc(d.trein)} van ${C.tijdVan(d.ver)} uit ${esc(d.van)}`).join(', daarna ')}.</p>
+      <p>Eerste geplande reis na je check-in: ${u.delen.map((d) => `${esc(d.trein)} van ${C.tijdVan(d.ver)} uit ${esc(d.van)}`).join(', daarna ')}. <span class="${dagen <= 14 ? 'dringend' : ''}">Indienen kan tot en met ${esc(datumNaam(c.uiterlijk))}.</span></p>
       ${let_op.map((t) => `<p class="claim-letop">${icon('warn')}<span>${esc(t)}</span></p>`).join('')}
       <div class="claim-acties">
         <a class="btn primary" href="${NS_HISTORIE}" target="_blank" rel="noopener">Aanvragen in Mijn NS</a>
@@ -117,7 +126,7 @@ function claimKaart({ r, c }) {
   </article>`;
 }
 
-const klaarRij = ({ r, c }) => `<div class="row-item klaar" data-rit="${esc(r.id)}"><span><b>${esc(r.van)} → ${esc(r.naar)}</b><small>${esc(datumNaam(r.datum))} · +${r.uitslag.vertraging} min · ${esc(bedragTekst(c))} · ${STAND[r.stand]}</small></span>
+const klaarRij = ({ r, c }) => `<div class="row-item klaar" data-rit="${esc(r.id)}"><span><b>${esc(r.van)} naar ${esc(r.naar)}</b><small>${esc(datumNaam(r.datum))}, ${r.uitslag.vertraging} min te laat, ${esc(bedragTekst(c))}. ${STAND[r.stand]}</small></span>
   <span class="klaar-acties">${r.stand === 'ingediend' ? '<button class="btn ghost" data-claim="betaald">Ontvangen</button>' : ''}<button class="btn ghost" data-claim="">Terugzetten</button></span></div>`;
 
 const claimTekst = (r) => [
@@ -132,7 +141,7 @@ $('#terug-lijst').addEventListener('click', async (e) => {
   const r = b && terug.ritten[b.closest('[data-rit]').dataset.rit];
   if (!r) return;
   if (b.dataset.claim === 'kopieer') {
-    try { await navigator.clipboard.writeText(claimTekst(r)); toast('Gegevens gekopieerd'); }
+    try { if (ANDROID) window.OVAndroid.kopieer(claimTekst(r)); else await navigator.clipboard.writeText(claimTekst(r)); toast('Gegevens gekopieerd'); }
     catch { toast('Kopiëren is niet toegestaan door de browser'); }
     return;
   }
