@@ -19,26 +19,29 @@ import android.webkit.WebViewClient;
  */
 final class Controle {
     private static final long MAX = 45000; // Android geeft een ontvanger op de achtergrond een minuut
-    private static final long OPNIEUW = 10 * 60000L;
     private static boolean bezig;
 
     private final Context c;
     private final BroadcastReceiver.PendingResult klaar;
+    private final boolean onderhoud;
     private final Handler hoofd = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakker;
     private WebView web;
     private boolean af;
     private Reizen reizen;
 
-    private Controle(Context c, BroadcastReceiver.PendingResult klaar) { this.c = c; this.klaar = klaar; }
+    private Controle(Context c, BroadcastReceiver.PendingResult klaar, boolean onderhoud) { this.c = c; this.klaar = klaar; this.onderhoud = onderhoud; }
 
-    /** Op de hoofdthread aanroepen. */
-    static void begin(Context c, BroadcastReceiver.PendingResult klaar) {
+    /** Op de hoofdthread aanroepen. onderhoud: rooster en reizen bijwerken, zonder dat de telefoon ervoor gewekt is. */
+    static void begin(Context c, BroadcastReceiver.PendingResult klaar, boolean onderhoud) {
         if (bezig) { klaar.finish(); return; }
         bezig = true;
-        // Eerst alvast een volgende wekker, voor het geval Android dit proces halverwege stopt.
-        Meldingen.wek(c, System.currentTimeMillis() + OPNIEUW);
-        new Controle(c, klaar).start();
+        // Eerst alvast een nieuwe poging, voor het geval Android dit proces halverwege stopt. Mislukt het vaker, dan steeds later.
+        int mislukt = Meldingen.stand(c).getInt("mislukt", 0);
+        Meldingen.stand(c).edit().putInt("mislukt", mislukt + 1).apply();
+        long opnieuw = System.currentTimeMillis() + Meldingen.opnieuw(mislukt);
+        if (onderhoud) Meldingen.onderhoud(c, opnieuw); else Meldingen.wek(c, opnieuw);
+        new Controle(c, klaar, onderhoud).start();
     }
 
     private void start() {
@@ -56,7 +59,10 @@ final class Controle {
             web.addJavascriptInterface(new Brug(), "OVAndroid");
             web.setWebViewClient(new WebViewClient() {
                 @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
-                @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return Pagina.antwoord(c, r); }
+                @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                    // Er is geen scherm, dus opmaak, lettertypen en plaatjes hoeven niet verwerkt te worden.
+                    return Pagina.opmaak(r) ? Pagina.leeg() : Pagina.antwoord(c, r);
+                }
                 @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { stop(); return true; }
             });
             web.loadUrl("https://" + Pagina.HOST + "/?achtergrond");
@@ -76,13 +82,16 @@ final class Controle {
 
     /** Wat de onzichtbare pagina kan vragen. */
     private final class Brug {
-        /** De controle is gelukt; zet de wekker voor de volgende. Zonder deze aanroep volgt over tien minuten een nieuwe poging. */
+        /** De controle is gelukt. stipt: dan de telefoon wekken, of 0; soepel: onderhoud vanaf dan. Zonder deze aanroep volgt een nieuwe poging. */
         @JavascriptInterface
-        public void volgende(final String wanneer) {
+        public void volgende(final String stipt, final String soepel) {
             hoofd.post(new Runnable() { @Override public void run() {
                 if (af) return;
-                try { Meldingen.wek(c, Long.parseLong(wanneer)); } catch (NumberFormatException e) { return; }
-                Meldingen.stand(c).edit().putLong("laatste", System.currentTimeMillis()).apply();
+                try {
+                    Meldingen.wek(c, Long.parseLong(stipt));
+                    Meldingen.onderhoud(c, Long.parseLong(soepel));
+                } catch (NumberFormatException e) { return; }
+                Meldingen.stand(c).edit().putInt("mislukt", 0).putLong("laatste", System.currentTimeMillis()).apply();
             } });
         }
         @JavascriptInterface
@@ -103,6 +112,10 @@ final class Controle {
         public void meld(String soort, String titel, String tekst) { Meldingen.toon(c, soort, titel, tekst); }
         @JavascriptInterface
         public String agendaItems(String id) { return Kalender.items(c, id); }
+        @JavascriptInterface
+        public boolean onderhoud() { return onderhoud; }
+        @JavascriptInterface
+        public boolean zuinig() { return Meldingen.zuinig(c); }
         @JavascriptInterface
         public boolean opVoorgrond() { return MainActivity.zichtbaar; }
         @JavascriptInterface

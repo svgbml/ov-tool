@@ -70,6 +70,7 @@ final class Reizen {
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setLoadsImagesAutomatically(this.metInloggen); // zonder scherm zijn plaatjes verspilling
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !"https".equals(r.getUrl().getScheme()); }
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { klaar("{\"stand\":\"fout\"}"); return true; }

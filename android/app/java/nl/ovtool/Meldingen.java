@@ -16,6 +16,7 @@ import android.os.PowerManager;
 /** Toont meldingen en zet de wekker voor de volgende controle op de achtergrond. */
 final class Meldingen {
     static final String CONTROLE = "io.github.svgbml.ovtool.app.CONTROLE";
+    static final String ONDERHOUD = "io.github.svgbml.ovtool.app.ONDERHOUD";
     private static final long MIN = 60000L;
 
     private Meldingen() {}
@@ -62,24 +63,35 @@ final class Meldingen {
     static void zetAan(Context c, boolean aan) {
         stand(c).edit().putBoolean("aan", aan).apply();
         if (aan) wek(c, System.currentTimeMillis() + 2000);
-        else { wekkers(c).cancel(wekker(c)); stand(c).edit().remove("volgende").apply(); }
+        else { wek(c, 0); wekkers(c).cancel(wekker(c, ONDERHOUD)); }
     }
 
-    /** Zet de wekker voor de volgende controle; er staat er altijd hooguit één. */
+    /** Wekt de telefoon op dit tijdstip voor een controle, of niet meer bij 0. Er staat altijd hooguit één zo'n wekker. */
     static void wek(Context c, long wanneer) {
+        AlarmManager a = wekkers(c);
+        if (wanneer <= 0) { a.cancel(wekker(c, CONTROLE)); stand(c).edit().remove("volgende").apply(); return; }
+        if (!aan(c)) return;
+        long t = Math.max(System.currentTimeMillis() + 1000, wanneer);
+        stand(c).edit().putLong("volgende", t).apply();
+        if (Build.VERSION.SDK_INT >= 31 && !a.canScheduleExactAlarms()) a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, wekker(c, CONTROLE));
+        else a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, wekker(c, CONTROLE));
+    }
+    /** Onderhoud vanaf dit tijdstip, hooguit een dag vooruit. Dit wekt de telefoon niet: Android wacht tot die toch al wakker is. */
+    static void onderhoud(Context c, long vanaf) {
         if (!aan(c)) return;
         long nu = System.currentTimeMillis();
-        long t = begrens(wanneer, nu);
-        stand(c).edit().putLong("volgende", t).apply();
-        AlarmManager a = wekkers(c);
-        if (Build.VERSION.SDK_INT >= 31 && !a.canScheduleExactAlarms()) a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, wekker(c));
-        else a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, wekker(c));
+        wekkers(c).set(AlarmManager.RTC, Math.max(nu + 1000, Math.min(vanaf, nu + 24 * 60 * MIN)), wekker(c, ONDERHOUD));
     }
-    /** Nooit in het verleden en nooit langer dan een dag vooruit, zodat een fout de controles niet stopt. */
-    static long begrens(long wanneer, long nu) { return Math.max(nu + 1000, Math.min(wanneer, nu + 24 * 60 * MIN)); }
+    /** Wachttijd na een mislukte controle: tien minuten, en telkens dubbel zo lang tot ruim vijf uur. */
+    static long opnieuw(int mislukt) { return (10 * MIN) << Math.min(Math.max(mislukt, 0), 5); }
+    /** Staat de batterijbesparing van de telefoon aan? */
+    static boolean zuinig(Context c) {
+        PowerManager p = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+        return p != null && p.isPowerSaveMode();
+    }
 
     private static AlarmManager wekkers(Context c) { return (AlarmManager) c.getSystemService(Context.ALARM_SERVICE); }
-    private static PendingIntent wekker(Context c) {
-        return PendingIntent.getBroadcast(c, 0, new Intent(c, Wekker.class).setAction(CONTROLE), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    private static PendingIntent wekker(Context c, String soort) {
+        return PendingIntent.getBroadcast(c, 0, new Intent(c, Wekker.class).setAction(soort), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 }

@@ -20,7 +20,7 @@ const les = P.lesOp(r, om('12:00'));
 const alles = { vertrek: true, vertraging: true };
 
 /** Speelt een hele dag na: elke controle bepaalt zelf het tijdstip van de volgende. stoor(tijd) geeft vertragingen, of null zonder verbinding. */
-function dag({ stoor = () => ({}), keuzes = alles, verwacht = null, begin = '00:30' } = {}) {
+function dag({ stoor = () => ({}), keuzes = alles, verwacht = null, begin = '00:30', zuinig = false } = {}) {
   const log = []; const controles = [];
   let g = {}; let onthoud = null; let terug = null; // zoals planHeen en planTerug in vandaag.js
   for (let t = +om(begin), n = 0; n < 100; n++) {
@@ -28,7 +28,8 @@ function dag({ stoor = () => ({}), keuzes = alles, verwacht = null, begin = '00:
     controles.push(uur(t));
     const s = stoor(uur(t));
     let plan = null;
-    if (s) {
+    const wat = M.nodig({ nu, les, verwacht, r });
+    if (s && wat) {
       const maak = (l) => l.map(([a, b]) => trein(a, b, ...[s[a] ?? 0].flat()));
       const weg = onthoud && +new Date(onthoud.aDep) <= t;
       const h = P.kiesHeen(maak(HEEN), les, r, nu);
@@ -37,8 +38,10 @@ function dag({ stoor = () => ({}), keuzes = alles, verwacht = null, begin = '00:
       const k = P.kiesTerug(maak(TERUG), les, r, nu);
       if (!naarHuis) terug = k.keus;
       plan = { heen: t >= +les.start ? null : weg ? { keus: onthoud, weg: true } : h, terug: naarHuis ? { keus: terug, weg: true } : k };
+      plan = { [wat]: plan[wat] };
+      if (plan[wat]?.keus) verwacht = { ...verwacht, [wat]: plan[wat].keus };
     }
-    const u = M.beslis({ nu, les, plan, verwacht, g, r, keuzes, reden: (x) => (x ? `Reden ${x.key}.` : '') });
+    const u = M.beslis({ nu, les, plan, verwacht, g, r, keuzes, zuinig, reden: (x) => (x ? `Reden ${x.key}.` : '') });
     g = u.geheugen;
     for (const b of u.stuur) log.push(`${uur(t)} ${b.soort}: ${b.titel}`);
     if (u.volgende === null) return { log, controles };
@@ -51,7 +54,7 @@ function dag({ stoor = () => ({}), keuzes = alles, verwacht = null, begin = '00:
 test('gewone dag: vertrek tien minuten van tevoren en de terugreis aan het einde van de les', () => {
   const { log, controles } = dag();
   assert.deepEqual(log, ['08:00 heen: Vertrek om 08:10 van huis', '15:15 terug: Terug met de 15:39 van spoor 3']);
-  assert.ok(controles.length < 16, String(controles));
+  assert.deepEqual(controles, ['00:30', '07:15', '07:40', '08:00', '08:15', '14:45', '15:15', '15:30']);
   const min = controles.map((c) => om(c) / MIN);
   assert.ok(min.every((m, i) => !i || m - min[i - 1] >= 9), `te dicht op elkaar: ${controles}`); // grens van Android in rust
 });
@@ -63,8 +66,8 @@ test('uitval: één melding met de andere trein, en het vertrek schuift mee', ()
 test('vertraging die weer verdwijnt', () => {
   const { log } = dag({ stoor: (t) => (t >= '07:10' && t < '07:40' ? { '08:20': 2, '08:07': 30, '07:50': 30 } : {}) });
   assert.deepEqual(log.filter((x) => x.includes('let-')), []); // 2 minuten is onder de drempel
-  const { log: b } = dag({ stoor: (t) => (t >= '15:00' ? { '15:39': 8 } : {}) });
-  assert.deepEqual(b.slice(1), ['15:00 let-terug: De 15:39 heeft 8 minuten vertraging', '15:15 terug: Terug met de 15:39 van spoor 3']);
+  const { log: b } = dag({ stoor: (t) => (t >= '14:40' ? { '15:39': 8 } : {}) });
+  assert.deepEqual(b.slice(1), ['14:45 let-terug: De 15:39 heeft 8 minuten vertraging', '15:15 terug: Terug met de 15:39 van spoor 3']);
 });
 test('te laat komen staat in de titel', () => {
   const { log } = dag({ stoor: () => ({ '07:50': [0, 'uitval'], '08:07': [0, 'uitval'], '08:20': [0, 'uitval'] }) });
@@ -83,6 +86,24 @@ test('uitgezette soorten blijven stil', () => {
   const stoor = () => ({ '08:20': [0, 'uitval'] });
   assert.ok(dag({ stoor, keuzes: { vertrek: true, vertraging: false } }).log.every((x) => !x.includes('let-')));
   assert.ok(dag({ stoor, keuzes: { vertrek: false, vertraging: true } }).log.every((x) => x.includes('let-')));
+});
+test('alleen vertrekmeldingen, of batterijbesparing: de telefoon wordt twee keer gewekt', () => {
+  const verwacht = { heen: trein('08:20', '08:38'), terug: trein('15:39', '15:53') };
+  for (const o of [{ keuzes: { vertrek: true, vertraging: false } }, { zuinig: true }]) {
+    const { controles, log } = dag({ ...o, verwacht });
+    assert.deepEqual(controles.slice(1), ['08:00', '15:15']);
+    assert.equal(log.length, 2);
+  }
+});
+test('eerste controle van een latere dag: vlak voor vertrek als de trein bekend is', () => {
+  const t = trein('08:20', '08:38');
+  assert.deepEqual([M.eersteControle(les, r, null, alles), M.eersteControle(les, r, t, alles), M.eersteControle(les, r, t, { vertrek: true })].map(uur), ['04:40', '07:15', '08:00']);
+});
+test('ophalen alleen als het nodig is', () => {
+  const verwacht = { heen: trein('08:20', '08:38'), terug: trein('15:39', '15:53') };
+  const wat = (t, v = verwacht) => M.nodig({ nu: om(t), les, verwacht: v, r });
+  assert.deepEqual(['06:00', '07:15', '08:10', '08:30', '12:00', '14:45', '19:00'].map((t) => wat(t)), [null, 'heen', 'heen', null, null, 'terug', null]);
+  assert.equal(wat('06:00', null), 'heen');
 });
 test('geen les vandaag: niets te doen', () => {
   assert.deepEqual(M.beslis({ nu: om('08:00'), les: null, plan: null, g: {}, r, keuzes: alles }), { stuur: [], geheugen: { dag: '2027-01-11' }, volgende: null });

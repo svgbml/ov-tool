@@ -33,6 +33,8 @@ const alleRitten = () => Object.values(terug.ritten).sort((a, b) => b.in - a.in)
 // Nog op te zoeken: treinreizen zonder uitslag die nog binnen de indientermijn vallen.
 const openRitten = () => alleRitten().filter((r) => !r.uitslag && C.lijktTrein(r) && C.deadline(r.datum) >= vandaagIso());
 
+const nieuweRitten = () => openRitten().filter((r) => !r.gezocht);
+
 /* ---------- weergave ---------- */
 const mislukt = new Set(); // maanden die niet automatisch op te halen zijn
 // Een maand verschijnt pas na afloop in het archief, rond de vierde van de volgende maand.
@@ -211,16 +213,19 @@ async function metSlot(werk) {
 $('#terug-maanden').addEventListener('click', (e) => {
   if (e.target.closest('#terug-haal')) zoekVertragingen();
 });
-function zoekVertragingen() {
+// vanzelf: alleen maanden met reizen die nog niet eerder in het archief zijn gezocht, want een maand is ongeveer 35 MB.
+function zoekVertragingen(vanzelf) {
   return metSlot(async () => {
     let n = 0;
-    for (const m of [...new Set(openRitten().map((r) => r.datum.slice(0, 7)))].sort()) {
+    for (const m of [...new Set((vanzelf ? nieuweRitten() : openRitten()).map((r) => r.datum.slice(0, 7)))].sort()) {
       if (!gepubliceerd(m) || zelfOphalen(m)) continue;
       terugStatus(`${maandNaam(m)} ophalen…`);
       try {
         const res = await fetch(`${WORKER_API}/api/archief/${m}`);
         if (!res.ok) throw new Error(`fout ${res.status}`);
         n += await verwerkArchief(res.body, maandNaam(m));
+        for (const r of openRitten()) if (r.datum.startsWith(m)) r.gezocht = true;
+        bewaarTerug();
       } catch { mislukt.add(m); }
     }
     terugStatus(`${meervoud(n, 'reis', 'reizen')} gecontroleerd.${mislukt.size ? ` Niet automatisch op te halen: ${[...mislukt].map(maandNaam).join(', ')}. Download die maand en lees het bestand in.` : ''}`);
@@ -278,10 +283,10 @@ window.ovReizen = (tekst) => {
 // Vertragingen opzoeken kost ongeveer 35 MB per maand: vanzelf alleen zonder datalimiet en hooguit één keer per dag.
 async function controleerVanzelf(nu) {
   if (!ANDROID || bezig || !window.OVAndroid.onbeperkt() || (!nu && Date.now() - (kaart.gecontroleerd || 0) < 864e5)) return;
-  if (!openRitten().some((r) => gepubliceerd(r.datum.slice(0, 7)))) return;
+  if (window.OVAndroid.zuinig() || !nieuweRitten().some((r) => gepubliceerd(r.datum.slice(0, 7)))) return;
   const eerst = new Set(openClaims().map(({ r }) => r.id));
   zetKaart({ gecontroleerd: Date.now() });
-  await zoekVertragingen();
+  await zoekVertragingen(true);
   const erbij = openClaims().filter(({ r }) => !eerst.has(r.id)).length;
   if (erbij) toast(`${meervoud(erbij, 'reis', 'reizen')} waarvoor je geld terug kunt vragen`, { label: 'Bekijken', fn: () => showTab('terug') });
 }
