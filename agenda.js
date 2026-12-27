@@ -100,28 +100,41 @@ globalThis.OVAgenda = (() => {
       else if (naam === 'SUMMARY') a.naam = leesbaar(waarde).slice(0, 80);
     }
     const vervangen = new Set(afspraken.filter((x) => x.vervangt != null).map((x) => `${x.uid}|${x.vervangt}`));
-    const iso = (t) => new Date(t).toISOString();
-    const items = new Map();
+    const items = [];
     for (const x of afspraken) {
       if (!x.start || x.start.heleDag || x.weg) continue;
       const lengte = x.eind ? x.eind.klok - x.start.klok : x.duur || 0;
       if (lengte <= 0 || lengte >= DAG) continue;
       for (const t of x.vervangt != null ? [x.start.klok] : herhaal(x.start.klok, x.rrule, horizon)) {
         if (t > horizon || (x.vervangt == null && (x.uit.includes(t) || vervangen.has(`${x.uid}|${t}`)))) continue;
-        const [dag, start] = [iso(t).slice(0, 10), iso(t).slice(11, 16)];
-        const einde = iso(t + lengte);
-        if (einde.slice(0, 10) !== dag) continue; // over middernacht
-        const item = { dag, start, eind: einde.slice(11, 16), naam: x.naam || 'Zonder naam' };
-        items.set(Object.values(item).join('|'), item);
+        items.push([t, t + lengte, x.naam]);
       }
+    }
+    return rond(items, vandaag, 'dit bestand');
+  }
+
+  /** Afspraken uit een agenda op de telefoon: [{ start, eind, naam }] in milliseconden, herhalingen al uitgewerkt. */
+  function uitToestel(lijst, nu = new Date()) {
+    return rond(lijst.map((x) => [klokIn(ZONE, x.start), klokIn(ZONE, x.eind), leesbaar(String(x.naam || '')).slice(0, 80)]), klokIn(ZONE, +nu), 'deze agenda');
+  }
+
+  /** Maakt van [begin, eind, naam] in kloktijd de periode en de afspraken per dag. */
+  function rond(lijst, vandaag, wat) {
+    const iso = (t) => new Date(t).toISOString();
+    const items = new Map();
+    for (const [t, tot, naam] of lijst) {
+      const dag = iso(t).slice(0, 10);
+      if (tot <= t || iso(tot).slice(0, 10) !== dag) continue; // over middernacht
+      const item = { dag, start: iso(t).slice(11, 16), eind: iso(tot).slice(11, 16), naam: naam || 'Zonder naam' };
+      items.set(Object.values(item).join('|'), item);
     }
     const alle = [...items.values()].sort((p, q) => (p.dag + p.start < q.dag + q.start ? -1 : 1));
     const grens = iso(vandaag - 7 * DAG).slice(0, 10);
     const recent = alle.filter((i) => i.dag >= grens);
-    if (!alle.length) throw new Error('Er staan geen afspraken met een tijd in dit bestand.');
-    if (alle.at(-1).dag < iso(vandaag).slice(0, 10)) throw new Error('Alle afspraken in dit bestand zijn al voorbij.');
+    if (!alle.length) throw new Error(`Er staan geen afspraken met een tijd in ${wat}.`);
+    if (alle.at(-1).dag < iso(vandaag).slice(0, 10)) throw new Error(`Alle afspraken in ${wat} zijn al voorbij.`);
     return { van: alle[0].dag, tot: alle.at(-1).dag, items: recent };
   }
 
-  return { lees };
+  return { lees, uitToestel };
 })();

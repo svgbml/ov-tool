@@ -1,6 +1,6 @@
 package nl.ovtool;
 
-import android.app.Activity;
+import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -8,6 +8,7 @@ import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
@@ -32,9 +33,12 @@ final class Reizen {
     private static final String HOST = "www.ov-chipkaart.nl";
     private static final String BEGIN = "https://" + HOST + "/nl/mijn-ov-chip/mijn-ov-reishistorie";
     private static final long GEDULD = 60000;
+    private static final long GEDULD_ACHTER = 35000;
+    // Zo lang krijgt de inlogsite om een nog geldige inlog zelf door te geven, voordat de app het opgeeft.
+    private static final long DOORSTUREN = 12000;
 
-    private final Activity app;
-    private final FrameLayout bak;
+    private final Context app;
+    private final FrameLayout bak; // null: op de achtergrond, zonder scherm
     private final Melder melder;
     private final Handler klok = new Handler(Looper.getMainLooper());
     private LinearLayout venster;
@@ -42,8 +46,9 @@ final class Reizen {
     private String script;
     private boolean metInloggen;
     private long tot;
+    private long inlogTot;
 
-    Reizen(Activity app, FrameLayout bak, Melder melder) { this.app = app; this.bak = bak; this.melder = melder; }
+    Reizen(Context app, FrameLayout bak, Melder melder) { this.app = app; this.bak = bak; this.melder = melder; }
 
     /** Hoort dit adres bij de ingelogde pagina's van de site? Alleen daar draait het script. */
     static boolean magLezen(String scheme, String host, String pad) {
@@ -54,15 +59,12 @@ final class Reizen {
     void begin(boolean metInloggen) {
         if (venster != null) return;
         try { script = lees(); } catch (IOException e) { klaar("{\"stand\":\"fout\"}"); return; }
-        this.metInloggen = metInloggen;
+        this.metInloggen = metInloggen && bak != null;
+        inlogTot = 0;
         venster = new LinearLayout(app);
         venster.setOrientation(LinearLayout.VERTICAL);
         venster.setBackgroundColor(0xFFFFFFFF);
-        Button dicht = new Button(app);
-        dicht.setText("Sluiten en terug naar OV-tool");
-        dicht.setAllCaps(false);
-        dicht.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { sluit(); } });
-        venster.addView(dicht, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (bak != null) sluitknop();
         web = new WebView(app);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -70,13 +72,22 @@ final class Reizen {
         web.getSettings().setAllowContentAccess(false);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !"https".equals(r.getUrl().getScheme()); }
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { klaar("{\"stand\":\"fout\"}"); return true; }
         });
         venster.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         venster.setVisibility(View.INVISIBLE);
-        bak.addView(venster, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        tot = SystemClock.elapsedRealtime() + GEDULD;
+        if (bak != null) bak.addView(venster, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        tot = SystemClock.elapsedRealtime() + (bak == null ? GEDULD_ACHTER : GEDULD);
         web.loadUrl(BEGIN);
         klok.postDelayed(kijk, 1500);
+    }
+
+    private void sluitknop() {
+        Button dicht = new Button(app);
+        dicht.setText("Sluiten en terug naar OV-tool");
+        dicht.setAllCaps(false);
+        dicht.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { sluit(); } });
+        venster.addView(dicht, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     /** Terugknop: sluit het inlogvenster als dat open is. */
@@ -127,8 +138,11 @@ final class Reizen {
     }
 
     private void inloggen() {
-        if (!metInloggen) klaar("{\"stand\":\"inloggen\"}");
-        else if (venster.getVisibility() != View.VISIBLE) { venster.setVisibility(View.VISIBLE); web.requestFocus(); }
+        if (!metInloggen) {
+            long nu = SystemClock.elapsedRealtime();
+            if (inlogTot == 0) inlogTot = nu + DOORSTUREN;
+            else if (nu > inlogTot) klaar("{\"stand\":\"inloggen\"}");
+        } else if (venster.getVisibility() != View.VISIBLE) { venster.setVisibility(View.VISIBLE); web.requestFocus(); }
     }
 
     private void klaar(String json) { opruimen(); melder.meld(JSONObject.quote(json)); }
@@ -136,7 +150,7 @@ final class Reizen {
     void opruimen() {
         klok.removeCallbacks(kijk);
         if (venster == null) return;
-        bak.removeView(venster);
+        if (bak != null) bak.removeView(venster);
         web.destroy();
         web = null;
         venster = null;

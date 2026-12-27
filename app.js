@@ -5,6 +5,8 @@
 
 // In de Android-app (android/app) geeft de app zelf verzoeken door; dan is er geen server nodig.
 const ANDROID = !!window.OVAndroid;
+// De Android-app laadt deze pagina ook onzichtbaar, om te controleren terwijl de app dicht is (Controle.java).
+const ACHTER = ANDROID && location.search === '?achtergrond';
 const API_BASE = ANDROID ? `${location.origin}/ns` : 'https://gateway.apiportal.ns.nl';
 const STORE_KEY = 'ovtool.v1';
 // Cloudflare Worker die op de achtergrond controleert en pushmeldingen stuurt.
@@ -45,7 +47,7 @@ function defaultTrajecten() {
   ];
 }
 function defaultState() {
-  return { apiKey: '', deviceId: newDeviceId(), push: { enabled: false, synced: '' }, settings: { refreshSec: 120, aantal: 4, notify: false, theme: 'daglijn', mode: 'auto', ui: 2 }, rooster: P.schoon(), trajecten: defaultTrajecten() };
+  return { apiKey: '', deviceId: newDeviceId(), push: { enabled: false, synced: '' }, settings: { refreshSec: 120, aantal: 4, notify: false, meldingen: { aan: false, vertrek: true, vertraging: true, rooster: true }, ophalen: 1, theme: 'daglijn', mode: 'auto', ui: 2 }, rooster: P.schoon(), trajecten: defaultTrajecten() };
 }
 
 function newDeviceId() {
@@ -58,7 +60,7 @@ function loadState() {
     if (!raw) return defaultState();
     const s = JSON.parse(raw);
     const d = defaultState();
-    const settings = { ...d.settings, ...(s.settings || {}) };
+    const settings = { ...d.settings, ...(s.settings || {}), meldingen: { ...d.settings.meldingen, ...(s.settings?.meldingen || {}) } };
     // Sinds het nieuwe ontwerp is Daglijn de standaard; wie op de oude standaard stond gaat één keer mee.
     if (!s.settings?.ui && settings.theme === 'minimal') settings.theme = 'daglijn';
     return { ...d, ...s, rooster: P.schoon(s.rooster), push: { ...d.push, ...(s.push || {}) }, settings, trajecten: Array.isArray(s.trajecten) ? s.trajecten : d.trajecten };
@@ -72,6 +74,9 @@ function saveState() {
   if (typeof schedulePushSync === 'function') schedulePushSync();
 }
 let state = loadState();
+// De controle op de achtergrond kan intussen een nieuw rooster of nieuwe reizen hebben opgeslagen.
+document.addEventListener('visibilitychange', () => { if (ANDROID && !document.hidden) herlaad(); });
+function herlaad() { state = loadState(); laadDag(); laadTerug(); }
 
 /* ---------- NS API ---------- */
 class ApiError extends Error {
@@ -272,7 +277,7 @@ function showTab(name) {
   window.scrollTo({ top: 0 });
   if (name === 'live') refreshLive();
   if (name === 'trajecten') renderTrajecten();
-  if (name === 'instellingen') fillSettings();
+  if (name === 'instellingen') { fillSettings(); renderMeldingen(); }
   if (name === 'terug') renderTerug();
 }
 $$('.nav-btn').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
@@ -574,7 +579,7 @@ let searchT;
 // export / import
 $('#btn-export').addEventListener('click', () => {
   // Een agendalink is persoonlijk: wie hem heeft, kan de agenda lezen. Die gaat dus niet mee.
-  const agenda = state.rooster.agenda && { ...state.rooster.agenda, link: '' };
+  const agenda = state.rooster.agenda && { ...state.rooster.agenda, link: '', toestel: null };
   const inhoud = JSON.stringify({ versie: 2, trajecten: state.trajecten, rooster: { ...state.rooster, agenda } }, null, 2);
   if (ANDROID) { window.OVAndroid.bewaar('ov-trajecten.json', inhoud); return; }
   const blob = new Blob([inhoud], { type: 'application/json' });
@@ -695,13 +700,13 @@ function schedulePushSync() {
   }, 1500);
 }
 function renderPush(error) {
+  $('#push-vak').classList.toggle('hidden', ANDROID);
   const on = !!state.push.enabled;
   const dot = $('#push-dot');
   dot.className = `push-dot${error ? ' err' : on ? ' on' : ''}`;
   const actief = state.trajecten.filter((t) => t.actief).length;
   $('#push-title').textContent = error ? 'Pushmeldingen: probleem' : on ? 'Pushmeldingen staan aan' : 'Pushmeldingen staan uit';
   $('#push-sub').textContent = error ? error
-    : ANDROID ? 'Nog niet beschikbaar in de Android-app.'
     : !pushConfigured() ? 'De meldingsserver wordt nog ingericht.'
     : !pushSupported() ? 'Deze browser ondersteunt geen pushmeldingen. Gebruik de Android-app of Chrome.'
     : on ? `Elke minuut wordt gecontroleerd voor ${actief} actief traject${actief === 1 ? '' : 'en'}, ook als de app dicht is.`

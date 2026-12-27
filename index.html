@@ -90,8 +90,10 @@
           <h2>Lesrooster</h2>
           <p class="hint">Hieruit kiest de app je treinen. <span id="agenda-uitleg"></span> Wijkt één dag af, wijzig die dan bij Vandaag of Week.</p>
           <label class="row-item action"><span><b>Rooster inlezen</b><small>Agendabestand (.ics) van je rooster of agenda</small></span><svg viewBox="0 0 24 24"><use href="#i-plus"/></svg><input type="file" id="agenda-bestand" accept=".ics,text/calendar" hidden></label>
+          <button type="button" class="row-item action hidden" id="agenda-toestel"><span><b>Google Agenda gebruiken</b><small></small></span><svg viewBox="0 0 24 24"><use href="#i-chevron"/></svg></button>
+          <div id="agenda-keuze" class="hidden"></div>
           <form id="agenda-link-rij" class="agenda-link hidden" autocomplete="off">
-            <label for="agenda-link"><b>Of volg een agendalink</b><small>De app leest de link opnieuw als je hem opent, hooguit elke 6 uur</small></label>
+            <label for="agenda-link"><b>Of volg een agendalink</b><small>De link waarmee je je rooster ook in Google Agenda zet. De app leest hem bij het openen opnieuw, en met meldingen aan ook als de app dicht is</small></label>
             <span><input type="url" id="agenda-link" placeholder="https:// of webcal://" inputmode="url"><button class="btn secondary">Volgen</button></span>
           </form>
           <div id="agenda-stand"></div>
@@ -100,6 +102,7 @@
           <form id="rooster-form" class="section" autocomplete="off">
             <h2>Reistijd rond je les</h2>
             <label class="row-item"><span><b>Traject naar je les</b><small>De terugreis is hetzelfde traject andersom</small></span><select name="heen"></select></label>
+            <label class="row-item"><span><b>Huis naar station</b><small>Tot op het perron, voor de vertrekmelding</small></span><span class="suffix"><input type="number" name="huis" min="0" max="120" inputmode="numeric"><em>min</em></span></label>
             <label class="row-item"><span><b>Station naar school</b><small>Lopen, fietsen of bus</small></span><span class="suffix"><input type="number" name="naarLes" min="0" max="120" inputmode="numeric"><em>min</em></span></label>
             <label class="row-item"><span><b>School naar station</b><small>Na je les tot op het perron</small></span><span class="suffix"><input type="number" name="naarStation" min="0" max="120" inputmode="numeric"><em>min</em></span></label>
             <label class="row-item"><span><b>Extra speling</b><small>Zo lang voor je les wil je binnen zijn</small></span><span class="suffix"><input type="number" name="marge" min="0" max="120" inputmode="numeric"><em>min</em></span></label>
@@ -120,6 +123,7 @@
           <h2>Reishistorie</h2>
           <div id="kaart" class="hidden">
             <button type="button" class="row-item action" id="kaart-haal"><span><b>OV-chipkaart koppelen</b><small id="kaart-uitleg" role="status"></small></span><svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+            <label class="row-item" id="kaart-vaak"><span><b>Vanzelf ophalen</b><small>Ook als de app dicht is, zolang je inlog geldig is</small></span><select><option value="1">Elke dag</option><option value="7">Elke week</option><option value="30">Elke maand</option><option value="0">Uit</option></select></label>
             <button type="button" class="row-item action" id="kaart-weg"><span><b>OV-chipkaart ontkoppelen</b><small>De app vergeet je inlog bij ov-chipkaart.nl</small></span><svg viewBox="0 0 24 24"><use href="#i-chevron"/></svg></button>
           </div>
           <label class="row-item action"><span><b>Reizen inlezen</b><small id="terug-reizen">Csv van je OV-chipkaart of json van je OV-pas</small></span><svg viewBox="0 0 24 24"><use href="#i-plus"/></svg><input type="file" id="terug-csv" accept=".csv,.json,text/csv,application/json" multiple hidden></label>
@@ -189,7 +193,7 @@
         <div class="section">
           <h2>Meldingen</h2>
           <div>
-            <div class="push-box">
+            <div class="push-box" id="push-vak">
               <div class="push-head">
                 <span class="push-dot" id="push-dot"></span>
                 <div><b id="push-title">Pushmeldingen staan uit</b><small id="push-sub">Krijg een melding bij vertraging, uitval of storing, ook als de app dicht is. Er wordt elke minuut gecontroleerd binnen je tijdvensters.</small></div>
@@ -198,6 +202,16 @@
                 <button type="button" class="btn primary" id="btn-push-on">Pushmeldingen aanzetten</button>
                 <button type="button" class="btn secondary hidden" id="btn-push-test">Testmelding</button>
                 <button type="button" class="btn ghost hidden" id="btn-push-off">Uitzetten</button>
+              </div>
+            </div>
+            <div id="app-meldingen" class="hidden">
+              <label class="row-item"><span><b>Meldingen</b><small id="meld-uitleg" role="status"></small></span><input type="checkbox" id="meld-aan" class="switch"></label>
+              <div id="meld-soorten">
+                <label class="row-item"><span><b>Vertrektijd</b><small>10 minuten voordat je van huis moet, en aan het einde van je les</small></span><input type="checkbox" id="meld-vertrek" class="switch"></label>
+                <label class="row-item"><span><b>Vertraging en uitval</b><small>Vanaf een uur voor vertrek, met een andere trein als dat nodig is</small></span><input type="checkbox" id="meld-vertraging" class="switch"></label>
+                <label class="row-item"><span><b>Roosterwijzigingen</b><small>Als een lestijd in de komende twee weken verandert</small></span><input type="checkbox" id="meld-rooster" class="switch"></label>
+                <button type="button" class="row-item action" id="meld-accu"><span><b>Accubeperking uitzetten</b><small>Anders houdt Android de verbinding tegen als je telefoon stilligt, bijvoorbeeld 's ochtends vroeg</small></span><svg viewBox="0 0 24 24"><use href="#i-chevron"/></svg></button>
+                <button type="button" class="row-item action" id="meld-test"><span><b>Testmelding sturen</b></span><svg viewBox="0 0 24 24"><use href="#i-chevron"/></svg></button>
               </div>
             </div>
             <label class="row-item" id="row-local-notify"><span><b>Melding terwijl de app open is</b><small>Zonder push, alleen zolang de app open staat</small></span>
@@ -316,6 +330,7 @@
   <script src="claims.js"></script>
   <script src="planning.js"></script>
   <script src="agenda.js"></script>
+  <script src="meldingen.js"></script>
   <script src="app.js"></script>
   <script src="terug.js"></script>
   <script src="vandaag.js"></script>

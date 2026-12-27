@@ -6,7 +6,7 @@
 
 globalThis.OVPlanning = (() => {
   const MIN = 60000;
-  const STANDAARD = { dagen: {}, uitzonderingen: {}, agenda: null, heen: '', naarLes: 15, naarStation: 15, marge: 5 };
+  const STANDAARD = { dagen: {}, uitzonderingen: {}, agenda: null, heen: '', huis: 15, naarLes: 15, naarStation: 15, marge: 5 };
 
   const pad = (n) => String(n).padStart(2, '0');
   const isoDag = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -26,7 +26,9 @@ globalThis.OVPlanning = (() => {
     if (!items.length) return null;
     return {
       van: a.van, tot: a.tot, items, uit: Array.isArray(a.uit) ? a.uit.map(String) : [], bron: String(a.bron || ''),
-      link: /^https:\/\//.test(a.link) ? a.link : '', gelezen: Number(a.gelezen) || 0, fout: !!a.fout,
+      link: /^https:\/\//.test(a.link) ? a.link : '',
+      toestel: /^\d+$/.test(a.toestel?.id) ? { id: String(a.toestel.id), naam: String(a.toestel.naam || '') } : null,
+      gelezen: Number(a.gelezen) || 0, fout: !!a.fout,
     };
   }
 
@@ -41,7 +43,7 @@ globalThis.OVPlanning = (() => {
     }
     uit.agenda = schoneAgenda(r?.agenda);
     uit.heen = typeof r?.heen === 'string' ? r.heen : '';
-    for (const k of ['naarLes', 'naarStation', 'marge']) uit[k] = getal(r?.[k], STANDAARD[k]);
+    for (const k of ['huis', 'naarLes', 'naarStation', 'marge']) uit[k] = getal(r?.[k], STANDAARD[k]);
     return uit;
   }
   const ingevuld = (r) => !!r.agenda || Object.keys(r.dagen).length > 0 || Object.values(r.uitzonderingen).some((l) => l !== 'vrij');
@@ -68,6 +70,19 @@ globalThis.OVPlanning = (() => {
       if (les) return { dag, les };
     }
     return null;
+  }
+  /** Dagen waarvan de lestijd verschilt tussen twee versies van het rooster. Dagen buiten de oude agenda zijn nieuw, geen wijziging. */
+  function wijzigingen(oud, nieuw, vanaf, dagen = 14) {
+    const uit = [];
+    for (let i = 0; i < dagen; i++) {
+      const dag = plusDagen(vanaf, i);
+      if (!inAgenda(oud, dag)) continue;
+      const [was, wordt] = [lestijd(oud, dag), lestijd(nieuw, dag)];
+      if (was?.start === wordt?.start && was?.eind === wordt?.eind) continue;
+      const laatste = [was?.eind, wordt?.eind].filter(Boolean).sort().at(-1);
+      if (op(dag, laatste) > vanaf) uit.push({ dag, was, wordt });
+    }
+    return uit;
   }
   const maandagVan = (d) => { const r = plusDagen(d, -((d.getDay() + 6) % 7)); r.setHours(0, 0, 0, 0); return r; };
 
@@ -107,5 +122,5 @@ globalThis.OVPlanning = (() => {
   /** Is er iets mis met deze reis? Dan is de keuze anders dan gepland, vertraagd, of ben je te laat. */
   const letOp = (k) => !!k && (!k.keus || k.keus.sev !== 'ok' || (!!k.gepland && k.gepland.key !== k.keus.key) || k.over < 0);
 
-  return { STANDAARD, schoon, ingevuld, inAgenda, lestijd, lesOp, volgendeLes, maandagVan, plusDagen, isoDag, uiterlijkeAankomst, vroegsteVertrek, kiesHeen, kiesTerug, binnenkomst, letOp, minuten };
+  return { STANDAARD, schoon, ingevuld, inAgenda, lestijd, lesOp, volgendeLes, wijzigingen, maandagVan, plusDagen, isoDag, uiterlijkeAankomst, vroegsteVertrek, kiesHeen, kiesTerug, binnenkomst, letOp, minuten };
 })();
