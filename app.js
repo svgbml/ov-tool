@@ -262,6 +262,7 @@ function showTab(name) {
   if (name === 'live') refreshLive();
   if (name === 'trajecten') renderTrajecten();
   if (name === 'instellingen') fillSettings();
+  if (name === 'terug') renderTerug();
 }
 $$('.nav-btn').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 document.addEventListener('click', (e) => {

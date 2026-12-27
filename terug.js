@@ -1,0 +1,229 @@
+'use strict';
+
+/* OV-tool – tabblad "Geld terug": reizen inlezen, vertragingen opzoeken en claims klaarzetten.
+ * Indienen doet de reiziger zelf bij NS; de app verstuurt niets. */
+
+const TERUG_KEY = 'ovtool.terug.v1';
+const NS_HISTORIE = 'https://www.ns.nl/mijnns#/reishistorie/geld-terug-bij-vertraging';
+const NS_FORMULIER = 'https://gtbv-formulier.ns.nl/ns/klantenservice-geld-terug-bij-vertraging';
+const C = globalThis.OVClaims;
+
+// ritten: id → { ...rit, uitslag?, stand?: 'ingediend' | 'betaald' | 'overgeslagen' }
+let terug = { ritten: {} };
+try { terug = { ...terug, ...JSON.parse(localStorage.getItem(TERUG_KEY) || '{}') }; } catch { /* leeg beginnen */ }
+function bewaarTerug() {
+  try { localStorage.setItem(TERUG_KEY, JSON.stringify(terug)); }
+  catch { toast('Opslaan lukt niet: de browseropslag is vol of uitgeschakeld'); }
+}
+
+const euro = (cent) => (cent / 100).toLocaleString('nl-NL', { style: 'currency', currency: 'EUR' });
+const vandaagIso = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const maandNaam = (m) => new Date(`${m}-15T12:00`).toLocaleDateString('nl-NL', { month: 'long', year: 'numeric' });
+const datumNaam = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'long' });
+const meervoud = (n, een, meer) => `${n} ${n === 1 ? een : meer}`;
+
+const alleRitten = () => Object.values(terug.ritten).sort((a, b) => b.in - a.in);
+// Nog op te zoeken: treinreizen zonder uitslag die nog binnen de indientermijn vallen.
+const openRitten = () => alleRitten().filter((r) => !r.uitslag && C.lijktTrein(r) && C.deadline(r.datum) >= vandaagIso());
+
+/* ---------- weergave ---------- */
+let bezig = false;
+const mislukt = new Set(); // maanden die niet automatisch op te halen zijn
+// Een maand verschijnt pas na afloop in het archief, rond de vierde van de volgende maand.
+const gepubliceerd = (m) => m < vandaagIso().slice(0, 7);
+const zelfOphalen = (m) => !pushConfigured() || mislukt.has(m); // zonder Worker moet de gebruiker zelf downloaden
+
+function renderTerug() {
+  const claims = alleRitten().map((r) => ({ r, c: C.claim(r, r.uitslag, vandaagIso()) })).filter((x) => x.c);
+  const open = claims.filter(({ r, c }) => !r.stand && !c.verlopen).sort((a, b) => a.c.uiterlijk.localeCompare(b.c.uiterlijk));
+  const klaar = claims.filter(({ r }) => r.stand);
+  const som = (lijst) => euro(lijst.reduce((n, { c }) => n + (c.cent || 0), 0));
+
+  const totaal = $('#terug-totaal');
+  totaal.classList.toggle('hidden', !claims.length);
+  totaal.innerHTML = [
+    ['Nog aan te vragen', som(open)],
+    ['Ingediend', som(klaar.filter(({ r }) => r.stand === 'ingediend'))],
+    ['Ontvangen', som(klaar.filter(({ r }) => r.stand === 'betaald'))],
+  ].map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
+
+  const ritten = alleRitten();
+  const gecontroleerd = ritten.filter((r) => r.uitslag?.status === 'ok').length;
+  const leeg = !ritten.length ? ['Nog geen reizen', 'Lees hieronder eerst je reishistorie in.']
+    : gecontroleerd ? ['Geen openstaande claims', `${meervoud(gecontroleerd, 'treinreis', 'treinreizen')} gecontroleerd.`]
+    : ['Nog niet gecontroleerd', 'Zoek hieronder de treinvertragingen bij je reizen op.'];
+  $('#terug-lijst').innerHTML = (open.length ? open.map(claimKaart).join('')
+    : `<div class="notice info">${icon('info')}<div><strong>${leeg[0]}</strong><p>${leeg[1]}</p></div></div>`)
+    + (klaar.length ? `<details class="other"><summary>${meervoud(klaar.length, 'afgehandelde reis', 'afgehandelde reizen')}</summary>${klaar.map(klaarRij).join('')}</details>` : '');
+
+  const trein = ritten.filter(C.lijktTrein).length;
+  $('#terug-reizen').textContent = ritten.length
+    ? `${meervoud(trein, 'treinreis', 'treinreizen')} ingelezen, ${ritten.length - trein} met bus, tram of metro. Nog een bestand toevoegen kan.`
+    : 'Csv van je OV-chipkaart of json van je OV-pas';
+  renderMaanden();
+}
+
+function renderMaanden() {
+  const open = openRitten();
+  const maanden = [...new Set(open.map((r) => r.datum.slice(0, 7)))].sort();
+  const rijen = maanden.map((m) => {
+    const n = open.filter((r) => r.datum.startsWith(m)).length;
+    const uitleg = `${meervoud(n, 'reis', 'reizen')} te controleren`;
+    if (!gepubliceerd(m)) return `<div class="row-item"><span><b>${esc(maandNaam(m))}</b><small>${uitleg}. De vertragingen van deze maand verschijnen begin volgende maand.</small></span></div>`;
+    return zelfOphalen(m)
+      ? `<a class="row-item action" href="${C.ARCHIEF_URL(m)}" target="_blank" rel="noopener"><span><b>${esc(maandNaam(m))} downloaden</b><small>${uitleg}. Bestand van ongeveer 35 MB; lees het daarna hieronder in.</small></span>${icon('chevron')}</a>`
+      : `<div class="row-item"><span><b>${esc(maandNaam(m))}</b><small>${uitleg}</small></span></div>`;
+  });
+  const onbekend = alleRitten().filter((r) => ['onbekend-station', 'geen-route'].includes(r.uitslag?.status));
+  if (onbekend.length) rijen.push(`<div class="row-item"><span><b>${meervoud(onbekend.length, 'reis', 'reizen')} niet gevonden</b><small>Geen treinverbinding in het archief: ${esc([...new Set(onbekend.map((r) => `${r.van} → ${r.naar}`))].slice(0, 5).join('; '))}</small></span></div>`);
+  if (!maanden.length) rijen.unshift('<div class="row-item"><span><b>Niets te controleren</b><small>Er zijn geen nieuwe treinreizen van de afgelopen drie maanden</small></span></div>');
+  $('#terug-maanden').innerHTML = `${rijen.join('')}
+    ${maanden.some((m) => gepubliceerd(m) && !zelfOphalen(m)) ? `<button class="row-item action" id="terug-haal" ${bezig ? 'disabled' : ''}><span><b>Vertragingen opzoeken</b><small>Haalt ongeveer 35 MB per maand op; gebruik liever wifi</small></span>${icon('refresh')}</button>` : ''}
+    ${maanden.some(gepubliceerd) ? `<label class="row-item action"><span><b>Archiefbestand inlezen</b><small>services-jjjj-mm.csv.gz van Rijden de Treinen</small></span>${icon('plus')}<input type="file" id="terug-archief" accept=".gz,.csv" multiple hidden ${bezig ? 'disabled' : ''}></label>` : ''}`;
+}
+
+const STAND = { ingediend: 'Ingediend', betaald: 'Ontvangen', overgeslagen: 'Overgeslagen' };
+const bedragTekst = (c) => (c.cent === null ? 'Bedrag volgens je abonnement' : `${c.zeker ? '' : 'circa '}${euro(c.cent)}`);
+
+function claimKaart({ r, c }) {
+  const u = r.uitslag;
+  const let_op = [
+    u.andereVervoerder.length && `Op deze route reed ook ${u.andereVervoerder.join(', ')}. NS betaalt niet als die vervoerder de vertraging veroorzaakte.`,
+    u.langGebleven && 'Je checkte pas veel later uit dan nodig was. Controleer of je deze vertraging echt had.',
+    u.delen.some((d) => d.trein.startsWith('Intercity direct')) && 'De geplande reis gaat met Intercity direct. Tussen Rotterdam en Schiphol geldt een toeslag; reisde je anders, controleer dan je eigen geplande aankomst.',
+    !c.zeker && c.cent !== null && 'Je betaalde zelf een deel van de rit. NS bepaalt het precieze bedrag.',
+  ].filter(Boolean);
+  const dagen = Math.round((Date.parse(c.uiterlijk) - Date.parse(vandaagIso())) / 864e5);
+  return `<article class="tcard" data-rit="${esc(r.id)}">
+    <div class="tcard-top">
+      <div class="tcard-head">
+        <div class="route"><span>${esc(r.van)}</span>${icon('arrow')}<span>${esc(r.naar)}</span></div>
+        <span class="chip bad">+${u.vertraging} min</span>
+      </div>
+      <div class="tcard-meta">${esc(datumNaam(r.datum))} · ingecheckt ${C.tijdVan(r.in)}, uitgecheckt ${C.tijdVan(r.uit)}</div>
+    </div>
+    <div class="claim-body">
+      <div class="claim-bedrag"><b>${esc(bedragTekst(c))}</b><small class="${dagen <= 14 ? 'dringend' : ''}">Indienen t/m ${esc(datumNaam(c.uiterlijk))}</small></div>
+      <p>Geplande aankomst ${C.tijdVan(u.gepland)}, werkelijk ${C.tijdVan(u.aankomst)}. Eerste geplande reis na je check-in: ${u.delen.map((d) => `${esc(d.trein)} van ${C.tijdVan(d.ver)} uit ${esc(d.van)}`).join(', daarna ')}.</p>
+      ${let_op.map((t) => `<p class="claim-letop">${icon('warn')}<span>${esc(t)}</span></p>`).join('')}
+      <div class="claim-acties">
+        <a class="btn primary" href="${NS_HISTORIE}" target="_blank" rel="noopener">Aanvragen in Mijn NS</a>
+        <button class="btn secondary" data-claim="kopieer">Gegevens kopiëren</button>
+        <button class="btn ghost" data-claim="ingediend">Ik heb ingediend</button>
+        <button class="btn ghost" data-claim="overgeslagen">Klopt niet</button>
+      </div>
+      <p class="claim-alt">Geen Mijn NS? Gebruik het <a href="${NS_FORMULIER}" target="_blank" rel="noopener">losse formulier</a>.</p>
+    </div>
+  </article>`;
+}
+
+const klaarRij = ({ r, c }) => `<div class="row-item klaar" data-rit="${esc(r.id)}"><span><b>${esc(r.van)} → ${esc(r.naar)}</b><small>${esc(datumNaam(r.datum))} · +${r.uitslag.vertraging} min · ${esc(bedragTekst(c))} · ${STAND[r.stand]}</small></span>
+  <span class="klaar-acties">${r.stand === 'ingediend' ? '<button class="btn ghost" data-claim="betaald">Ontvangen</button>' : ''}<button class="btn ghost" data-claim="">Terugzetten</button></span></div>`;
+
+const claimTekst = (r) => [
+  `Datum: ${C.nlDatum(r.datum)}`, `Van: ${r.van}`, `Naar: ${r.naar}`,
+  `Ingecheckt: ${C.tijdVan(r.in)}`, `Uitgecheckt: ${C.tijdVan(r.uit)}`,
+  `Geplande vertrektijd: ${C.tijdVan(r.uitslag.delen[0].ver)}`, `Geplande aankomst: ${C.tijdVan(r.uitslag.gepland)}`,
+  `Werkelijke aankomst: ${C.tijdVan(r.uitslag.aankomst)}`, `Vertraging: ${r.uitslag.vertraging} minuten`,
+].join('\n');
+
+$('#terug-lijst').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-claim]');
+  const r = b && terug.ritten[b.closest('[data-rit]').dataset.rit];
+  if (!r) return;
+  if (b.dataset.claim === 'kopieer') {
+    try { await navigator.clipboard.writeText(claimTekst(r)); toast('Gegevens gekopieerd'); }
+    catch { toast('Kopiëren is niet toegestaan door de browser'); }
+    return;
+  }
+  const oud = r.stand;
+  const zet = (s) => { if (s) r.stand = s; else delete r.stand; bewaarTerug(); renderTerug(); };
+  zet(b.dataset.claim);
+  toast(b.dataset.claim ? `Gemarkeerd als ${STAND[b.dataset.claim].toLowerCase()}` : 'Teruggezet', { label: 'Ongedaan maken', fn: () => zet(oud) });
+});
+
+/* ---------- inlezen ---------- */
+$('#terug-csv').addEventListener('change', async (e) => {
+  let nieuw = 0;
+  const fouten = [];
+  for (const f of e.target.files) {
+    try {
+      for (const r of C.leesReizen(await f.text())) if (!terug.ritten[r.id]) { terug.ritten[r.id] = r; nieuw++; }
+    } catch (err) { fouten.push(`${f.name}: ${err instanceof SyntaxError ? 'geen geldig json-bestand' : err.message}`); }
+  }
+  e.target.value = '';
+  bewaarTerug(); renderTerug();
+  toast(fouten[0] || (nieuw ? `${meervoud(nieuw, 'nieuwe reis', 'nieuwe reizen')} ingelezen` : 'Geen nieuwe reizen in dit bestand'));
+});
+
+const terugStatus = (t) => { $('#terug-status').textContent = t; };
+
+async function verwerkArchief(stroom, naam) {
+  const ritten = openRitten();
+  const archief = new C.Archief(ritten);
+  // Zelf kijken of het gzip is: sommige browsers pakken een download al uit.
+  const [kop, rest] = stroom.tee();
+  const lezer = kop.getReader();
+  const { value } = await lezer.read();
+  lezer.cancel();
+  const gz = value?.[0] === 0x1f && value?.[1] === 0x8b;
+  const tekst = (gz ? rest.pipeThrough(new DecompressionStream('gzip')) : rest).pipeThrough(new TextDecoderStream()).getReader();
+  let n = 0;
+  for (let vorige = performance.now(); ;) {
+    const { done, value: stuk } = await tekst.read();
+    if (done) break;
+    n += stuk.length;
+    archief.tekst(stuk);
+    if (performance.now() - vorige > 100) { // scherm bijwerken
+      terugStatus(`${naam}: ${Math.round(n / 1e6)} MB doorzocht…`);
+      await new Promise((ok) => setTimeout(ok));
+      vorige = performance.now();
+    }
+  }
+  archief.klaar();
+  const uitslagen = C.beoordeel(ritten, archief);
+  for (const [id, u] of uitslagen) if (terug.ritten[id]) terug.ritten[id].uitslag = u;
+  bewaarTerug();
+  return uitslagen.size;
+}
+
+async function metSlot(werk) {
+  if (bezig) return;
+  bezig = true; renderMaanden();
+  try { await werk(); } finally { bezig = false; renderTerug(); }
+}
+
+$('#terug-maanden').addEventListener('click', (e) => {
+  if (!e.target.closest('#terug-haal')) return;
+  metSlot(async () => {
+    let n = 0;
+    for (const m of [...new Set(openRitten().map((r) => r.datum.slice(0, 7)))].sort()) {
+      if (!gepubliceerd(m) || zelfOphalen(m)) continue;
+      terugStatus(`${maandNaam(m)} ophalen…`);
+      try {
+        const res = await fetch(`${WORKER_API}/api/archief/${m}`);
+        if (!res.ok) throw new Error(`fout ${res.status}`);
+        n += await verwerkArchief(res.body, maandNaam(m));
+      } catch { mislukt.add(m); }
+    }
+    terugStatus(`${meervoud(n, 'reis', 'reizen')} gecontroleerd.${mislukt.size ? ` Niet automatisch op te halen: ${[...mislukt].map(maandNaam).join(', ')}. Download die maand en lees het bestand in.` : ''}`);
+  });
+});
+$('#terug-maanden').addEventListener('change', (e) => {
+  if (e.target.id !== 'terug-archief') return;
+  const bestanden = [...e.target.files];
+  metSlot(async () => {
+    let n = 0;
+    try {
+      for (const f of bestanden) n += await verwerkArchief(f.stream(), f.name);
+      terugStatus(n ? `${meervoud(n, 'reis', 'reizen')} gecontroleerd.` : 'Dit bestand bevat geen dagen waarop je nog te controleren reizen hebt.');
+    } catch (err) { terugStatus(`Inlezen mislukt: ${err.message}`); }
+  });
+});
+
+$('#terug-wis').addEventListener('click', () => {
+  const oud = terug;
+  terug = { ritten: {} };
+  bewaarTerug(); terugStatus(''); renderTerug();
+  toast('Reizen en claims gewist', { label: 'Ongedaan maken', fn: () => { terug = oud; bewaarTerug(); renderTerug(); } });
+});

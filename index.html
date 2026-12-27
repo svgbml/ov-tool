@@ -31,6 +31,7 @@
       <nav class="topnav" aria-label="Hoofdmenu">
         <button class="nav-btn" data-tab="live"><svg viewBox="0 0 24 24"><use href="#i-train"/></svg><span>Reizen</span></button>
         <button class="nav-btn" data-tab="trajecten"><svg viewBox="0 0 24 24"><use href="#i-route"/></svg><span>Trajecten</span></button>
+        <button class="nav-btn" data-tab="terug"><svg viewBox="0 0 24 24"><use href="#i-euro"/></svg><span>Geld terug</span></button>
         <button class="nav-btn" data-tab="instellingen"><svg viewBox="0 0 24 24"><use href="#i-cog"/></svg><span>Instellingen</span></button>
       </nav>
     </div>
@@ -72,6 +73,40 @@
           <button class="row-item action danger" id="btn-reset"><span><b>Standaard herstellen</b><small>Tilburg ⇄ Breda, ma–vr 07:30–19:00</small></span><svg viewBox="0 0 24 24"><use href="#i-chevron"/></svg></button>
         </div>
       </div>
+    </section>
+
+    <!-- GELD TERUG -->
+    <section id="tab-terug" class="panel">
+      <div class="page-head">
+        <div>
+          <h1>Geld terug</h1>
+          <p class="sub">Vertraagde treinreizen waarvoor je geld kunt terugvragen</p>
+        </div>
+      </div>
+      <div id="terug-totaal" class="totalen hidden"></div>
+      <div id="terug-lijst" class="stack"></div>
+
+      <div class="section">
+        <h2 class="section-title">1. Reishistorie</h2>
+        <div class="group">
+          <label class="row-item action"><span><b>Reizen inlezen</b><small id="terug-reizen">Csv van je OV-chipkaart of json van je OV-pas</small></span><svg viewBox="0 0 24 24"><use href="#i-plus"/></svg><input type="file" id="terug-csv" accept=".csv,.json,text/csv,application/json" multiple hidden></label>
+          <a class="row-item action" href="https://www.ov-chipkaart.nl/" target="_blank" rel="noopener"><span><b>Reishistorie downloaden</b><small>Log in op ov-chipkaart.nl en download het transactieoverzicht als csv</small></span><svg viewBox="0 0 24 24"><use href="#i-chevron"/></svg></a>
+        </div>
+      </div>
+
+      <div class="section">
+        <h2 class="section-title">2. Treinvertragingen</h2>
+        <div class="group" id="terug-maanden"></div>
+        <p class="hint terug-hint" id="terug-status" role="status"></p>
+      </div>
+
+      <div class="section">
+        <h2 class="section-title">Gegevens</h2>
+        <div class="group">
+          <button class="row-item action danger" id="terug-wis"><span><b>Reizen wissen</b><small>Verwijdert de ingelezen reizen en claims uit deze browser</small></span><svg viewBox="0 0 24 24"><use href="#i-chevron"/></svg></button>
+        </div>
+      </div>
+      <p class="footnote">Je reizen blijven in deze browser. Je dient elke claim zelf in; NS beslist. Vertragingen: <a href="https://www.rijdendetreinen.nl/en/open-data/train-archive" target="_blank" rel="noopener">Rijden de Treinen</a> (CC BY 4.0). Bedragen: <a href="https://www.ns.nl/en/service-and-contact/refund/compensation-money-back-in-case-of-delay" target="_blank" rel="noopener">NS</a>, stand 10 december 2025.</p>
     </section>
 
     <!-- INSTELLINGEN -->
@@ -149,6 +184,7 @@
   <nav class="bottomnav" aria-label="Hoofdmenu">
     <button class="nav-btn" data-tab="live"><svg viewBox="0 0 24 24"><use href="#i-train"/></svg><span>Reizen</span></button>
     <button class="nav-btn" data-tab="trajecten"><svg viewBox="0 0 24 24"><use href="#i-route"/></svg><span>Trajecten</span></button>
+    <button class="nav-btn" data-tab="terug"><svg viewBox="0 0 24 24"><use href="#i-euro"/></svg><span>Geld terug</span></button>
     <button class="nav-btn" data-tab="instellingen"><svg viewBox="0 0 24 24"><use href="#i-cog"/></svg><span>Instellingen</span></button>
   </nav>
 
@@ -197,6 +233,7 @@
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-train" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm-3 8h16M8 21l2-4m6 4-2-4M8.5 14h.01M15.5 14h.01"/></symbol>
     <symbol id="i-route" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.5 5H16a3.5 3.5 0 0 1 0 7H8a3.5 3.5 0 0 0 0 7h7.5"/></g></symbol>
+    <symbol id="i-euro" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5a4.5 4.5 0 1 0 0 7M7 11h5.5M7 13.5h4.5"/></g></symbol>
     <symbol id="i-cog" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></g></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 0 0-14.3-4.9L4 8m0-5v5h5M4 13a8 8 0 0 0 14.3 4.9L20 16m0 5v-5h-5"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></g></symbol>
@@ -215,6 +252,8 @@
     <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></symbol>
     <symbol id="i-auto" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></g></symbol>
   </svg>
+  <script src="claims.js"></script>
   <script src="app.js"></script>
+  <script src="terug.js"></script>
 </body>
 </html>
