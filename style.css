@@ -325,6 +325,7 @@ svg.om { transform: rotate(180deg); }
 #agenda-weg { padding-left: 0; }
 .agenda-link { padding: 14px 0; border-bottom: 1px solid var(--line); }
 .agenda-link.hidden { display: none; }
+#agenda-keuze > .hint { padding-top: 14px; }
 .agenda-link label { display: flex; flex-direction: column; }
 .agenda-link small { color: var(--muted); font-size: .84rem; }
 .agenda-link > span { display: flex; gap: 8px; margin-top: 10px; }

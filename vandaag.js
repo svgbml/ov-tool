@@ -8,7 +8,8 @@ const TELWOORD = ['Geen', 'Eén', 'Twee', 'Drie', 'Vier', 'Vijf', 'Zes', 'Zeven'
 
 // De laatst geadviseerde treinen van vandaag: na vertrek geeft NS ze niet meer als advies terug.
 let onthoud = {};
-try { onthoud = JSON.parse(localStorage.getItem(DAG_KEY) || '{}') || {}; } catch { /* leeg beginnen */ }
+function laadDag() { try { onthoud = JSON.parse(localStorage.getItem(DAG_KEY) || '{}') || {}; } catch { /* leeg beginnen */ } }
+laadDag();
 function onthoudTrein(iso, soort, trein) {
   if (onthoud.dag !== iso) onthoud = { dag: iso };
   onthoud[soort] = trein;
@@ -67,7 +68,9 @@ async function planHeen(t, les, nu, vandaag) {
 async function planTerug(t, les, nu, vandaag) {
   const r = state.rooster;
   const bewaard = vandaag && onthoud.dag === P.isoDag(nu) ? onthoud.terug : null;
-  const treinen = await haalTreinen(t, new Date(Math.max(+nu, +P.vroegsteVertrek(les, r))));
+  // Een vertraagde trein die nog niet weg is, moet in de lijst blijven, ook als zijn geplande tijd voorbij is.
+  const wacht = bewaard && parseDate(bewaard.aDep) > nu ? +parseDate(bewaard.pDep) : Infinity;
+  const treinen = await haalTreinen(t, new Date(Math.min(wacht, Math.max(+nu, +P.vroegsteVertrek(les, r)))));
   if (bewaard && parseDate(bewaard.aDep) <= nu && nu >= les.eind) return { keus: vers(bewaard, treinen), treinen, weg: true, opStation: P.vroegsteVertrek(les, r) };
   const k = P.kiesTerug(treinen, les, r, nu);
   if (vandaag && k.keus) onthoudTrein(P.isoDag(nu), 'terug', k.keus);
@@ -409,7 +412,7 @@ function renderRooster() {
   const f = $('#rooster-form');
   f.heen.innerHTML = state.trajecten.map((t) => `<option value="${esc(t.id)}">${esc(t.van.naam)} naar ${esc(t.naar.naam)}</option>`).join('');
   f.heen.value = routes?.heen.id || '';
-  for (const k of ['naarLes', 'naarStation', 'marge']) f[k].value = r[k];
+  for (const k of ['huis', 'naarLes', 'naarStation', 'marge']) f[k].value = r[k];
   const vandaag = P.isoDag(new Date());
   const los = Object.entries(r.uitzonderingen).filter(([d]) => d >= vandaag).sort();
   $('#rooster-los').innerHTML = los.length ? `<h3>Afwijkende dagen</h3>${los.map(([d, l]) => `<div class="los-rij"><span><b>${esc(datumLang(new Date(`${d}T12:00`)))}</b><br>${l === 'vrij' ? 'Geen les' : `${l.start} – ${l.eind}`}</span><button type="button" class="btn ghost" data-los="${d}">Herstellen</button></div>`).join('')}` : '';
@@ -448,6 +451,8 @@ const kortDag = (d) => new Date(`${d}T12:00`).toLocaleDateString('nl-NL', { day:
 function renderAgenda() {
   const a = state.rooster.agenda;
   $('#agenda-link-rij').classList.toggle('hidden', !ANDROID);
+  $('#agenda-toestel').classList.toggle('hidden', !ANDROID);
+  $('#agenda-toestel small').textContent = a?.toestel ? `Je volgt ${a.toestel.naam}` : 'Een agenda op je telefoon, met alleen leesrecht';
   $('#agenda-link').value = a?.link || '';
   $('#agenda-uitleg').textContent = a ? `Je agenda geldt van ${kortDag(a.van)} t/m ${kortDag(a.tot)}. Voor andere dagen geldt het weekrooster hieronder.` : 'Lees je lesrooster in, of vul hieronder per weekdag je lestijd in.';
   if (!a) { $('#agenda-stand').innerHTML = ''; return; }
@@ -459,18 +464,23 @@ function renderAgenda() {
     ${[...namen].map(([n, x]) => `<label><input type="checkbox" value="${esc(n)}"${a.uit.includes(n) ? '' : ' checked'}><span>${esc(n)}</span><small>${x}×</small></label>`).join('')}</details>
     <button type="button" class="btn ghost" id="agenda-weg">Agenda verwijderen</button>`;
 }
-function neemAgenda(tekst, bron, link = '') {
-  const vorige = state.rooster.agenda;
-  const uit = vorige?.uit || [];
-  bewaarRooster({ agenda: { ...OVAgenda.lees(tekst), uit, bron, link, gelezen: Date.now() } });
+/** Slaat een gelezen agenda op. Is het een nieuwe versie van dezelfde agenda, dan volgt een melding over gewijzigde lestijden. */
+function neemAgenda(gelezen, bron, { link = '', toestel = null } = {}) {
+  const vorige = state.rooster;
+  const uit = vorige.agenda?.uit || [];
+  bewaarRooster({ agenda: { ...gelezen, uit, bron, link, toestel, gelezen: Date.now() } });
   renderTrajecten();
+  const zelfde = vorige.agenda && (link ? vorige.agenda.link === link : toestel && vorige.agenda.toestel?.id === toestel.id);
+  const m = state.settings.meldingen;
+  const bericht = zelfde && ANDROID && m.aan && m.rooster && OVMeldingen.roosterMelding(P.wijzigingen(vorige, state.rooster, new Date()));
+  if (bericht) window.OVAndroid.meld(bericht.soort, bericht.titel, bericht.tekst);
 }
 $('#agenda-bestand').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
   try {
-    neemAgenda(await f.text(), f.name);
+    neemAgenda(OVAgenda.lees(await f.text()), f.name);
     toast('Lesrooster ingelezen');
   } catch (err) { toast(err.message); }
 });
@@ -478,8 +488,33 @@ $('#agenda-bestand').addEventListener('change', async (e) => {
 async function haalAgenda(link) {
   const res = await fetch(`/agenda?${encodeURIComponent(link)}`);
   if (!res.ok) throw new Error('De agendalink is niet op te halen.');
-  neemAgenda(await res.text(), 'link', link);
+  neemAgenda(OVAgenda.lees(await res.text()), 'link', { link });
 }
+// Google Agenda en andere agenda's die op de telefoon staan. De app leest ze via Android; daar is geen Google-inlog voor nodig.
+function haalToestel(toestel) {
+  const lijst = window.OVAndroid.agendaItems(toestel.id);
+  if (!lijst) throw new Error('De agenda op je telefoon is niet te lezen.');
+  neemAgenda(OVAgenda.uitToestel(JSON.parse(lijst)), 'toestel', { toestel });
+}
+$('#agenda-toestel').addEventListener('click', () => window.OVAndroid.vraagAgenda());
+function toonAgendas() {
+  let lijst = [];
+  try { lijst = JSON.parse(window.OVAndroid.agendas()); } catch { /* leeg */ }
+  const el = $('#agenda-keuze');
+  el.classList.remove('hidden');
+  el.innerHTML = lijst.length
+    ? `<p class="hint">Welke agenda bevat je lessen?</p>${lijst.map((a) => `<button type="button" class="row-item action" data-agenda="${esc(a.id)}" data-naam="${esc(a.naam)}"><span><b>${esc(a.naam || 'Zonder naam')}</b>${a.account && a.account !== a.naam ? `<small>${esc(a.account)}</small>` : ''}</span>${icon('chevron')}</button>`).join('')}`
+    : '<p class="hint">Er staan geen agenda\'s op je telefoon. Voeg je Google-account toe bij de instellingen van Android, of volg de agendalink hieronder.</p>';
+}
+$('#agenda-keuze').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-agenda]');
+  if (!b) return;
+  try {
+    haalToestel({ id: b.dataset.agenda, naam: b.dataset.naam });
+    $('#agenda-keuze').classList.add('hidden');
+    toast('Lesrooster ingelezen');
+  } catch (err) { toast(`${err.message} Staat synchroniseren voor deze agenda aan?`, null, 6000); }
+});
 $('#agenda-link-rij').addEventListener('submit', async (e) => {
   e.preventDefault();
   const link = $('#agenda-link').value.trim().replace(/^webcals?:\/\//i, 'https://');
@@ -489,14 +524,14 @@ $('#agenda-link-rij').addEventListener('submit', async (e) => {
   try { await haalAgenda(link); toast('Lesrooster ingelezen'); } catch (err) { toast(err.message); }
   knop.disabled = false;
 });
-async function werkAgendaBij() {
+async function werkAgendaBij(naUren = 6) {
   const a = state.rooster.agenda;
-  if (!ANDROID || !a?.link || Date.now() - a.gelezen < 6 * UUR) return;
-  try { await haalAgenda(a.link); } catch {
+  if (!ANDROID || !(a?.link || a?.toestel) || Date.now() - a.gelezen < (a.link ? naUren : 0.1) * UUR) return;
+  try { if (a.link) await haalAgenda(a.link); else haalToestel(a.toestel); } catch {
     if (state.rooster.agenda) bewaarRooster({ agenda: { ...state.rooster.agenda, fout: true } });
     return;
   }
-  if ($('#tab-live').classList.contains('active')) refreshLive();
+  if (!ACHTER && $('#tab-live').classList.contains('active')) refreshLive();
 }
 $('#agenda-stand').addEventListener('change', (e) => {
   const uit = $$('input:not(:checked)', $('#agenda-stand')).map((i) => i.value);
@@ -597,6 +632,90 @@ if (ANDROID) {
   $('#btn-update').addEventListener('click', () => (nieuweVersie ? werkAppBij() : zoekUpdate(true)));
 }
 
+/* ---------- meldingen en controles van de Android-app ---------- */
+/** Laat Android controleren zolang er iets te controleren is: treinen en rooster, of je reisgeschiedenis. */
+function zetAchtergrond() {
+  if (ANDROID && !ACHTER) window.OVAndroid.achtergrond(state.settings.meldingen.aan || kaartWanneer() !== null);
+}
+function renderMeldingen() {
+  $('#app-meldingen').classList.toggle('hidden', !ANDROID);
+  if (!ANDROID) return;
+  const m = state.settings.meldingen;
+  const [mag, accu, laatst, volgende] = window.OVAndroid.meldStand().split('|');
+  const uur = (t) => new Date(Number(t)).toLocaleString('nl-NL', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+  for (const k of ['aan', 'vertrek', 'vertraging', 'rooster']) $(`#meld-${k}`).checked = !!m[k];
+  $('#meld-soorten').classList.toggle('hidden', !m.aan);
+  $('#meld-accu').classList.toggle('hidden', !m.aan || accu === 'true');
+  $('#meld-uitleg').textContent = m.aan && mag !== 'true' ? 'Android houdt meldingen van OV-tool tegen. Zet ze aan bij de instellingen van je telefoon.'
+    : m.aan && !P.ingevuld(state.rooster) ? 'Vul eerst je lesrooster in bij Trajecten. Zonder lestijden weet de app niet wanneer je weg moet.'
+    : m.aan && !state.apiKey ? 'Vul eerst je NS API-sleutel in.'
+    : m.aan && Number(volgende) ? `${Number(laatst) ? `Laatste controle ${uur(laatst)}. ` : ''}Volgende controle ${uur(volgende)}.`
+    : 'Ook als de app dicht is';
+}
+$('#app-meldingen').addEventListener('change', (e) => {
+  const k = e.target.id.replace('meld-', '');
+  if (k === 'aan' && e.target.checked) { window.OVAndroid.vraagMeldingen(); return; }
+  state.settings.meldingen[k] = e.target.checked;
+  saveState(); zetAchtergrond(); renderMeldingen();
+});
+$('#meld-accu').addEventListener('click', () => window.OVAndroid.vraagAccu());
+$('#meld-test').addEventListener('click', () => window.OVAndroid.meld('test', 'Testmelding van OV-tool', 'Zo ziet een melding eruit.'));
+// Android heeft antwoord op een vraag om toestemming.
+window.ovRecht = (wat, ja) => {
+  const zelf = { label: 'Instellingen', fn: () => window.OVAndroid.appInstellingen() };
+  if (wat === 'agenda') { if (ja) toonAgendas(); else toast('OV-tool mag je agenda niet lezen.', zelf); return; }
+  state.settings.meldingen.aan = ja;
+  saveState(); zetAchtergrond(); renderMeldingen();
+  if (!ja) toast('OV-tool mag geen meldingen tonen.', zelf);
+};
+
+const MELD_KEY = 'ovtool.meld.v1'; // { dag, heen, terug, let-heen, let-terug, fout, verwacht: { dag, heen, terug } }
+const binnen = (belofte, sec) => Promise.race([belofte, new Promise((_, nee) => setTimeout(() => nee(new Error('te laat')), sec * 1000))]);
+
+/** Eén controle terwijl de app dicht is. Geeft het tijdstip van de volgende. */
+async function controleer(nu = new Date()) {
+  const m = state.settings.meldingen;
+  const opties = [+nu + 24 * UUR];
+  if (m.aan) {
+    if (!window.OVAndroid.opVoorgrond()) await binnen(werkAgendaBij(2), 12).catch(() => {});
+    if (state.rooster.agenda?.link || state.rooster.agenda?.toestel) opties.push(+nu + 6 * UUR);
+    let g = {};
+    try { g = JSON.parse(localStorage.getItem(MELD_KEY)) || {}; } catch { /* leeg beginnen */ }
+    const routes = lesRoutes();
+    const les = P.lesOp(state.rooster, nu);
+    const later = P.volgendeLes(state.rooster, P.plusDagen(nu, 1));
+    if (routes && state.apiKey) {
+      const plan = les && await binnen(planDag(nu, les, nu), 18).catch(() => null);
+      const storing = plan && m.vertraging ? (await binnen(haalStoringen([routes.heen, routes.terug]), 6).catch(() => ({ route: [] }))).route.find((d) => d.type !== 'MAINTENANCE')?.title : '';
+      const { verwacht, ...geheugen } = g;
+      const uit = OVMeldingen.beslis({ nu, les, plan, verwacht: verwacht?.dag === P.isoDag(nu) ? verwacht : null, g: geheugen, r: state.rooster, keuzes: m, reden: (t) => (t ? reden(t, storing) : '') });
+      for (const b of uit.stuur) window.OVAndroid.meld(b.soort, b.titel, b.tekst);
+      if (uit.volgende) opties.push(uit.volgende);
+      let nieuw = plan ? { dag: P.isoDag(nu), heen: plan.heen?.keus || verwacht?.heen, terug: plan.terug?.keus } : verwacht;
+      if (!uit.volgende && later) {
+        opties.push(OVMeldingen.eersteControle(later.les, state.rooster));
+        // Alvast de treinen van morgen: is er dan geen verbinding, dan komt de melding toch op tijd.
+        if (later.les.start - nu < 36 * UUR) {
+          const p = await binnen(planDag(later.dag, later.les, nu), 10).catch(() => null);
+          if (p) nieuw = { dag: P.isoDag(later.dag), heen: p.heen?.keus, terug: p.terug?.keus };
+        }
+      }
+      try { localStorage.setItem(MELD_KEY, JSON.stringify({ ...uit.geheugen, verwacht: nieuw })); } catch { /* geen opslag */ }
+    }
+  }
+  const reizen = kaartWanneer();
+  if (reizen !== null) opties.push(Math.max(reizen, +nu + 5 * 6e4));
+  return Math.min(...opties.filter((t) => t > +nu));
+}
+const achterKlaar = () => window.OVAndroid.klaar();
+async function achtergrondRonde() {
+  const reizen = kaartWanneer();
+  const ophalen = reizen !== null && Date.now() >= reizen && !window.OVAndroid.opVoorgrond();
+  const volgende = await controleer();
+  window.OVAndroid.volgende(String(volgende));
+  if (ophalen) haalKaart(false); else achterKlaar(); // ophalen eindigt in ovReizen()
+}
+
 /* ---------- terugknop van de Android-app ---------- */
 window.ovTerug = () => {
   if (!lesBlad.classList.contains('hidden')) { sluitLes(); return true; }
@@ -610,12 +729,14 @@ window.ovTerug = () => {
 };
 
 /* ---------- start ---------- */
-setInterval(() => { if (liveVisible()) tekenDag(); }, 30e3);
-smal.addEventListener?.('change', () => { if (liveVisible()) refreshLive(); });
-renderBadge();
-scheduleRefresh();
-showTab(state.apiKey ? 'live' : 'instellingen');
-werkAgendaBij();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { werkAgendaBij(); zoekUpdate(); kaartVanzelf(); } });
-zoekUpdate();
-kaartVanzelf();
+if (ACHTER) achtergrondRonde();
+else {
+  setInterval(() => { if (liveVisible()) tekenDag(); }, 30e3);
+  smal.addEventListener?.('change', () => { if (liveVisible()) refreshLive(); });
+  renderBadge();
+  scheduleRefresh();
+  showTab(state.apiKey ? 'live' : 'instellingen');
+  const bijOpenen = () => { werkAgendaBij(); zoekUpdate(); kaartVanzelf(); zetAchtergrond(); renderMeldingen(); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) bijOpenen(); });
+  bijOpenen();
+}

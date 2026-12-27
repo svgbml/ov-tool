@@ -10,7 +10,14 @@ const C = globalThis.OVClaims;
 
 // ritten: id → { ...rit, uitslag?, stand?: 'ingediend' | 'betaald' | 'overgeslagen' }
 let terug = { ritten: {} };
-try { terug = { ...terug, ...JSON.parse(localStorage.getItem(TERUG_KEY) || '{}') }; } catch { /* leeg beginnen */ }
+const KAART_KEY = 'ovtool.kaart.v1'; // { gekoppeld, laatst, poging, gecontroleerd, inloggen, herinnerd }
+let kaart = {};
+let bezig = false;
+function laadTerug() {
+  if (!bezig) try { terug = { ritten: {}, ...JSON.parse(localStorage.getItem(TERUG_KEY) || '{}') }; } catch { /* leeg beginnen */ }
+  try { kaart = JSON.parse(localStorage.getItem(KAART_KEY)) || {}; } catch { /* leeg beginnen */ }
+}
+laadTerug();
 function bewaarTerug() {
   try { localStorage.setItem(TERUG_KEY, JSON.stringify(terug)); }
   catch { toast('Opslaan lukt niet: de browseropslag is vol of uitgeschakeld'); }
@@ -27,7 +34,6 @@ const alleRitten = () => Object.values(terug.ritten).sort((a, b) => b.in - a.in)
 const openRitten = () => alleRitten().filter((r) => !r.uitslag && C.lijktTrein(r) && C.deadline(r.datum) >= vandaagIso());
 
 /* ---------- weergave ---------- */
-let bezig = false;
 const mislukt = new Set(); // maanden die niet automatisch op te halen zijn
 // Een maand verschijnt pas na afloop in het archief, rond de vierde van de volgende maand.
 const gepubliceerd = (m) => m < vandaagIso().slice(0, 7);
@@ -222,9 +228,6 @@ function zoekVertragingen() {
 }
 
 /* ---------- reizen vanzelf ophalen (Android-app) ---------- */
-const KAART_KEY = 'ovtool.kaart.v1'; // { gekoppeld, laatst, gecontroleerd, inloggen }
-let kaart = {};
-try { kaart = JSON.parse(localStorage.getItem(KAART_KEY)) || {}; } catch { /* leeg beginnen */ }
 let kaartBezig = false;
 function zetKaart(wijziging) {
   kaart = wijziging ? { ...kaart, ...wijziging } : {};
@@ -234,6 +237,8 @@ function zetKaart(wijziging) {
 function renderKaart() {
   $('#kaart').classList.toggle('hidden', !ANDROID);
   $('#kaart-weg').classList.toggle('hidden', !kaart.gekoppeld);
+  $('#kaart-vaak').classList.toggle('hidden', !kaart.gekoppeld);
+  $('#kaart-vaak select').value = String(state.settings.ophalen);
   $('#kaart-haal').disabled = kaartBezig;
   $('#kaart-haal b').textContent = kaartBezig ? 'Reizen ophalen…' : kaart.inloggen ? 'Opnieuw inloggen' : kaart.gekoppeld ? 'Nu ophalen' : 'OV-chipkaart koppelen';
   $('#kaart-uitleg').textContent = kaart.inloggen ? 'Je inlog bij ov-chipkaart.nl is verlopen. Log in om nieuwe reizen op te halen.'
@@ -243,7 +248,7 @@ function renderKaart() {
 function haalKaart(metInloggen) {
   if (kaartBezig) return;
   kaartBezig = true;
-  renderKaart();
+  zetKaart({ poging: Date.now() });
   window.OVAndroid.haalReizen(metInloggen);
 }
 // Wordt door de app aangeroepen met de stand van android/app/ophalen.js.
@@ -252,12 +257,12 @@ window.ovReizen = (tekst) => {
   let uit = {};
   try { uit = JSON.parse(tekst); } catch { /* behandeld als fout */ }
   if (uit.stand !== 'klaar' || !Array.isArray(uit.transacties)) {
-    if (uit.stand === 'inloggen') zetKaart({ inloggen: true });
+    if (uit.stand === 'inloggen') { zetKaart({ inloggen: true }); if (ACHTER) herinnerInloggen(); }
     else {
       renderKaart();
       if (uit.stand !== 'dicht') $('#kaart-uitleg').textContent = 'Ophalen is niet gelukt. Probeer het later opnieuw, of lees een csv in.';
     }
-    controleerVanzelf();
+    if (ACHTER) achterKlaar(); else controleerVanzelf();
     return;
   }
   let nieuw = 0;
@@ -265,6 +270,8 @@ window.ovReizen = (tekst) => {
   bewaarTerug();
   zetKaart({ gekoppeld: true, inloggen: false, laatst: Date.now() });
   renderTerug();
+  if (ACHTER) { achterKlaar(); return; }
+  zetAchtergrond();
   if (nieuw) toast(`${meervoud(nieuw, 'nieuwe reis', 'nieuwe reizen')} opgehaald`);
   controleerVanzelf(nieuw > 0);
 };
@@ -278,9 +285,24 @@ async function controleerVanzelf(nu) {
   const erbij = openClaims().filter(({ r }) => !eerst.has(r.id)).length;
   if (erbij) toast(`${meervoud(erbij, 'reis', 'reizen')} waarvoor je geld terug kunt vragen`, { label: 'Bekijken', fn: () => showTab('terug') });
 }
+/** Wanneer moeten de reizen weer opgehaald worden? Na een mislukte poging pas na zes uur opnieuw. Null: niet vanzelf. */
+function kaartWanneer() {
+  const dagen = Number(state.settings.ophalen);
+  if (!kaart.gekoppeld || kaart.inloggen || !dagen) return null;
+  return Math.max((kaart.laatst || 0) + dagen * 864e5, (kaart.poging || 0) + 6 * 36e5);
+}
+// Is de inlog verlopen, dan kan alleen de reiziger verder. Hooguit eens per week, en niet vaker dan het ophalen zelf.
+function herinnerInloggen() {
+  const om = Math.max(7, Number(state.settings.ophalen)) * 864e5;
+  if (Date.now() - (kaart.herinnerd || 0) < om) return;
+  zetKaart({ herinnerd: Date.now() });
+  window.OVAndroid.meld('reizen', 'Log opnieuw in bij ov-chipkaart.nl', 'Je inlog is verlopen, dus nieuwe reizen worden niet opgehaald. Open OV-tool en kies bij Geld terug voor Opnieuw inloggen.');
+}
+$('#kaart-vaak select').addEventListener('change', (e) => { state.settings.ophalen = Number(e.target.value); saveState(); zetAchtergrond(); toast('Opgeslagen'); });
 function kaartVanzelf() {
   if (!ANDROID) return;
-  if (kaart.gekoppeld && !kaart.inloggen && Date.now() - (kaart.laatst || 0) > 12 * 36e5) haalKaart(false);
+  const wanneer = kaartWanneer();
+  if (wanneer !== null && Date.now() >= wanneer) haalKaart(false);
   else if (!kaartBezig) controleerVanzelf();
 }
 $('#kaart-haal').addEventListener('click', () => haalKaart(true));
@@ -288,6 +310,7 @@ $('#kaart-weg').addEventListener('click', () => {
   window.OVAndroid.vergeetKaart();
   kaartBezig = false;
   zetKaart(null);
+  zetAchtergrond();
   toast('OV-chipkaart ontkoppeld. Je opgehaalde reizen blijven staan.');
 });
 renderKaart();

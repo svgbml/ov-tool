@@ -1,5 +1,6 @@
 package nl.ovtool;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
@@ -21,6 +22,7 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -30,26 +32,24 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * OV-tool als losse Android-app. De webapp zit in de app (assets/web) en draait zonder eigen server.
  * Verzoeken aan NS en aan het treinarchief geeft de app door; andere adressen openen in de browser.
  */
 public class MainActivity extends Activity {
-    // Door Google gereserveerd voor bestanden in apps: bestaat niet op internet.
-    private static final String HOST = "appassets.androidplatform.net";
+    private static final String HOST = Pagina.HOST;
+    private static final int MAG_AGENDA = 3;
+    private static final int MAG_MELDEN = 4;
     private static final int KIES = 1;
     private static final int BEWAAR = 2;
     private static final String INSTALLATIE = "io.github.svgbml.ovtool.app.INSTALLATIE";
+
+    /** Is de app nu in beeld? Dan werkt het scherm zelf de agenda bij en laat de controle op de achtergrond dat na. */
+    static volatile boolean zichtbaar;
 
     private WebView web;
     private Reizen reizen;
@@ -106,6 +106,24 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() { super.onStart(); zichtbaar = true; }
+
+    /** Na elk gebruik een controle, want je rooster of trajecten kunnen veranderd zijn. */
+    @Override
+    protected void onStop() { zichtbaar = false; Meldingen.wek(this, System.currentTimeMillis() + 3000); super.onStop(); }
+
+    @Override
+    public void onRequestPermissionsResult(int vraag, String[] rechten, int[] uitslag) {
+        boolean ja = uitslag.length > 0 && uitslag[0] == PackageManager.PERMISSION_GRANTED;
+        if (vraag == MAG_AGENDA || vraag == MAG_MELDEN) recht(vraag == MAG_AGENDA ? "agenda" : "meldingen", ja);
+    }
+    private void recht(final String wat, final boolean ja) {
+        runOnUiThread(new Runnable() { @Override public void run() {
+            web.evaluateJavascript("window.ovRecht && ovRecht('" + wat + "'," + ja + ")", null);
+        } });
+    }
+
+    @Override
     protected void onPause() { web.onPause(); super.onPause(); }
 
     @Override
@@ -136,46 +154,11 @@ public class MainActivity extends Activity {
         }
 
         @Override
-        public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-            Uri u = r.getUrl();
-            if (!HOST.equals(u.getHost())) return null;
-            String pad = u.getPath() == null ? "/" : u.getPath();
-            String doel = Doorgeven.doel(u.getEncodedPath() == null ? "/" : u.getEncodedPath(), u.getEncodedQuery());
-            if (doel != null) return "GET".equals(r.getMethod()) ? haal(doel, r.getRequestHeaders()) : fout(405);
-            String bestand = Doorgeven.bestand(pad);
-            if (bestand == null) return fout(404);
-            try {
-                String soort = Doorgeven.soort(bestand);
-                boolean tekst = soort.startsWith("text/") || soort.endsWith("xml") || soort.endsWith("json");
-                return new WebResourceResponse(soort, tekst ? "utf-8" : null, getAssets().open(bestand));
-            } catch (IOException e) { return fout(404); }
-        }
-    }
+        public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return Pagina.antwoord(MainActivity.this, r); }
 
-    private static WebResourceResponse fout(int code) {
-        return new WebResourceResponse("application/json", "utf-8", code, "Fout", new HashMap<String, String>(), new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)));
-    }
-
-    /** Wordt door WebView buiten de hoofdthread aangeroepen, dus netwerkverkeer mag hier. */
-    private static WebResourceResponse haal(String doel, Map<String, String> koppen) {
-        try {
-            HttpURLConnection c = (HttpURLConnection) new URL(doel).openConnection();
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(30000);
-            if (doel.startsWith(Doorgeven.NS)) {
-                for (Map.Entry<String, String> k : koppen.entrySet()) {
-                    if (k.getKey().equalsIgnoreCase("Ocp-Apim-Subscription-Key")) c.setRequestProperty(k.getKey(), k.getValue());
-                }
-            }
-            int code = c.getResponseCode();
-            if (code >= 300 && code < 400) return fout(502);
-            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
-            Map<String, String> uit = new HashMap<>();
-            uit.put("Cache-Control", "no-store");
-            boolean ns = doel.startsWith(Doorgeven.NS);
-            return new WebResourceResponse(ns ? "application/json" : "application/octet-stream", ns ? "utf-8" : null, code,
-                    code < 400 ? "OK" : "Fout", uit, in == null ? new ByteArrayInputStream(new byte[0]) : in);
-        } catch (IOException e) { return fout(504); }
+        /** Android kan de pagina van een app in rust opruimen. Zonder dit stopt de hele app, ook een controle die net loopt. */
+        @Override
+        public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { recreate(); return true; }
     }
 
     private final class Chrome extends WebChromeClient {
@@ -255,6 +238,46 @@ public class MainActivity extends Activity {
         public boolean onbeperkt() {
             ConnectivityManager c = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
             return c != null && c.getActiveNetworkInfo() != null && !c.isActiveNetworkMetered();
+        }
+
+        /** Vraagt zo nodig toestemming voor de agenda's op de telefoon; het antwoord komt binnen bij ovRecht(). */
+        @JavascriptInterface
+        public void vraagAgenda() {
+            if (Kalender.mag(MainActivity.this)) recht("agenda", true);
+            else requestPermissions(new String[] {Manifest.permission.READ_CALENDAR}, MAG_AGENDA);
+        }
+        @JavascriptInterface
+        public String agendas() { return Kalender.lijst(MainActivity.this); }
+        @JavascriptInterface
+        public String agendaItems(String id) { return Kalender.items(MainActivity.this, id); }
+
+        /** Vraagt zo nodig toestemming voor meldingen; het antwoord komt binnen bij ovRecht(). */
+        @JavascriptInterface
+        public void vraagMeldingen() {
+            if (Meldingen.mag(MainActivity.this)) recht("meldingen", true);
+            else if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, MAG_MELDEN);
+            else recht("meldingen", false);
+        }
+        /** Zet de controles op de achtergrond aan of uit. */
+        @JavascriptInterface
+        public void achtergrond(boolean aan) { if (aan != Meldingen.aan(MainActivity.this)) Meldingen.zetAan(MainActivity.this, aan); }
+        /** mag|accu vrijgesteld|laatste controle|volgende controle */
+        @JavascriptInterface
+        public String meldStand() {
+            Context c = MainActivity.this;
+            return Meldingen.mag(c) + "|" + Meldingen.accuVrij(c) + "|" + Meldingen.stand(c).getLong("laatste", 0) + "|" + Meldingen.stand(c).getLong("volgende", 0);
+        }
+        @JavascriptInterface
+        public void meld(String soort, String titel, String tekst) { Meldingen.toon(MainActivity.this, soort, titel, tekst); }
+
+        @JavascriptInterface
+        public void vraagAccu() { opent(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
+        @JavascriptInterface
+        public void appInstellingen() { opent(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
+        private void opent(final Intent i) {
+            runOnUiThread(new Runnable() { @Override public void run() {
+                try { startActivity(i); } catch (ActivityNotFoundException e) { melding("Open dit zelf bij de instellingen van je telefoon"); }
+            } });
         }
 
         @JavascriptInterface
