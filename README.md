@@ -8,13 +8,15 @@ actuele vertrektijden, vertraging, uitval, storingen/werkzaamheden en een **alte
 ## Functies
 - **Trajecten** invoeren: van/naar-station, dagen, tijdvenster en meldingsdrempel (min vertraging).
   Standaard: Tilburg ⇄ Breda, ma–vr 07:30–19:00, melden vanaf 5 min.
-- **Live**: per traject de volgende treinen binnen het venster; buiten het venster de eerste treinen van het volgende venster.
+- **Vandaag**: welke trein je neemt om op tijd in de les te zijn, met een dagbalk en een daglijn, en welke trein je daarna terug neemt. Zonder lesrooster zie je per traject de volgende treinen.
+- **Week**: dezelfde balk voor elke lesdag. Een afwijkende dag pas je los aan.
+- **Reistijd rond je les**: tussen aankomst en les rekent de app de reis van station naar school mee, plus een marge. Standaard 15 minuten heen, 15 minuten terug en 5 minuten marge, aan te passen bij *Trajecten*.
 - **Storingen** op het traject (Disruptions API), overige meldingen rond de stations ingeklapt.
 - **Browsermeldingen** bij vertraging ≥ drempel, uitval of storing (zolang de app open staat), inclusief alternatief.
 - **Geld terug bij vertraging**: leest je reishistorie, zoekt de vertraging van elke treinreis op en zet claims klaar (zie hieronder).
-- **Export/import** van trajecten als JSON.
-- **Uiterlijk**: 5 thema's (Minimal (standaard), Spoor, Oceaan, Vertrekbord, Bloesem), elk in licht en donker, of automatisch volgens het systeem.
-- Trajecten en reizen staan lokaal in de browser (localStorage).
+- **Export/import** van trajecten en rooster als JSON.
+- **Uiterlijk**: 6 thema's (Daglijn (standaard), Minimal, Spoor, Oceaan, Vertrekbord, Bloesem), elk in licht en donker, of automatisch volgens het systeem.
+- Trajecten, rooster en reizen staan lokaal op het apparaat (localStorage).
 
 ## Geld terug bij vertraging
 1. Download je transactieoverzicht als csv op [ov-chipkaart.nl](https://www.ov-chipkaart.nl/) en lees het in bij *Geld terug*. Naam en kaartnummer worden niet bewaard.
@@ -35,6 +37,11 @@ Testen: `cd worker && npm test`.
 1. Vraag een sleutel aan op [apiportal.ns.nl](https://apiportal.ns.nl/) → product **Ns-App** (bevat de Reisinformatie API) → kopieer de primary key.
 2. Open de app → *Instellingen* → plak de sleutel → *Sleutel testen* → *Opslaan*.
 3. Telefoon/pc: via het browsermenu "Installeren" / "Toevoegen aan beginscherm".
+
+## Android-app
+`android/app` bevat een losse Android-app (Android 8 of nieuwer) met de webapp erin. Die heeft geen eigen server nodig: de app haalt de gegevens van NS en van het treinarchief zelf op. Meldingen terwijl de app dicht is zitten er nog niet in. Bouwen: zie `android/app/build.sh`. Bewaar de sleutel waarmee je ondertekent buiten deze repository; een update installeert alleen met dezelfde sleutel.
+
+De oudere variant in `android/build-apk.sh` opent de website en werkt alleen als de Worker online staat.
 
 ## Gebruikte endpoints
 - `GET /reisinformatie-api/api/v3/trips` – reisadviezen (vertraging, uitval, alternatief)

@@ -3,13 +3,17 @@
 /* OV-tool – vaste treintrajecten bewaken via de NS-API.
  * Alles draait in de browser; trajecten en API-sleutel staan in localStorage. */
 
-const API_BASE = 'https://gateway.apiportal.ns.nl';
+// In de Android-app (android/app) geeft de app zelf verzoeken door; dan is er geen server nodig.
+const ANDROID = !!window.OVAndroid;
+const API_BASE = ANDROID ? `${location.origin}/ns` : 'https://gateway.apiportal.ns.nl';
 const STORE_KEY = 'ovtool.v1';
 // Cloudflare Worker die op de achtergrond controleert en pushmeldingen stuurt.
 const WORKER_ORIGIN = 'https://ov-tool.__CF_SUBDOMAIN__.workers.dev';
-const WORKER_API = /\.workers\.dev$|^localhost$|^127\./.test(location.hostname) ? location.origin : WORKER_ORIGIN;
+const WORKER_API = ANDROID || /\.workers\.dev$|^localhost$|^127\./.test(location.hostname) ? location.origin : WORKER_ORIGIN;
 const DAGEN = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
 const DAG_VOLGORDE = [1, 2, 3, 4, 5, 6, 0];
+const DAG_LANG = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
+const P = globalThis.OVPlanning;
 
 /* ---------- helpers ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -41,7 +45,7 @@ function defaultTrajecten() {
   ];
 }
 function defaultState() {
-  return { apiKey: '', deviceId: newDeviceId(), push: { enabled: false, synced: '' }, settings: { refreshSec: 120, aantal: 4, notify: false, theme: 'minimal', mode: 'auto' }, trajecten: defaultTrajecten() };
+  return { apiKey: '', deviceId: newDeviceId(), push: { enabled: false, synced: '' }, settings: { refreshSec: 120, aantal: 4, notify: false, theme: 'daglijn', mode: 'auto', ui: 2 }, rooster: P.schoon(), trajecten: defaultTrajecten() };
 }
 
 function newDeviceId() {
@@ -54,7 +58,10 @@ function loadState() {
     if (!raw) return defaultState();
     const s = JSON.parse(raw);
     const d = defaultState();
-    return { ...d, ...s, push: { ...d.push, ...(s.push || {}) }, settings: { ...d.settings, ...(s.settings || {}) }, trajecten: Array.isArray(s.trajecten) ? s.trajecten : d.trajecten };
+    const settings = { ...d.settings, ...(s.settings || {}) };
+    // Sinds het nieuwe ontwerp is Daglijn de standaard; wie op de oude standaard stond gaat één keer mee.
+    if (!s.settings?.ui && settings.theme === 'minimal') settings.theme = 'daglijn';
+    return { ...d, ...s, rooster: P.schoon(s.rooster), push: { ...d.push, ...(s.push || {}) }, settings, trajecten: Array.isArray(s.trajecten) ? s.trajecten : d.trajecten };
   } catch {
     return memoryFallback || defaultState();
   }
@@ -86,9 +93,10 @@ async function api(path, params = {}) {
   return res.json();
 }
 
-const getTrips = (t, when) =>
+// aankomst: true → 'when' is de gewenste aankomsttijd in plaats van de vertrektijd
+const getTrips = (t, when, aankomst) =>
   api('/reisinformatie-api/api/v3/trips', {
-    fromStation: t.van.code, toStation: t.naar.code, dateTime: toNsDateTime(when), lang: 'nl',
+    fromStation: t.van.code, toStation: t.naar.code, dateTime: toNsDateTime(when), lang: 'nl', searchForArrival: aankomst ? 'true' : undefined,
   }).then((r) => r.trips || []);
 
 async function getStationDisruptions(code) {
@@ -188,7 +196,7 @@ function disruptionInfo(d) {
     id: d.id,
     type: d.type,
     title: d.title || d.titel || 'Melding',
-    detail: [ts.situation?.label, ts.cause?.label && `Oorzaak: ${ts.cause.label}`].filter(Boolean).join(' · ') || d.description || '',
+    detail: [ts.situation?.label, ts.cause?.label && `Oorzaak: ${ts.cause.label}`].filter(Boolean).join('. ') || d.description || '',
     duur: d.expectedDuration?.description || '',
     extra: d.summaryAdditionalTravelTime?.label || '',
   };
@@ -256,7 +264,10 @@ function toast(msg, action, ms = 3200) {
 
 /* ---------- tabs ---------- */
 function showTab(name) {
-  $$('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  $$('.nav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === name);
+    if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
   $$('.panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${name}`));
   window.scrollTo({ top: 0 });
   if (name === 'live') refreshLive();
@@ -272,7 +283,6 @@ document.addEventListener('click', (e) => {
 
 /* ---------- REIZEN ---------- */
 const notified = new Set();
-let refreshing = false;
 
 const STATUS_CHIP = {
   ok: ['ok', 'Rijdt volgens plan'],
@@ -282,60 +292,19 @@ const STATUS_CHIP = {
 };
 
 function cardShell(t, chip, body, notices = '') {
-  const naam = t.naam && t.naam !== defaultNaam(t) ? `${esc(t.naam)} · ` : '';
   return `<article class="tcard" data-tid="${esc(t.id)}">
     <div class="tcard-top">
       <div class="tcard-head">
         <div class="route"><span>${esc(t.van.naam)}</span>${icon('arrow')}<span>${esc(t.naar.naam)}</span></div>
         <span class="chip ${chip[0]}">${esc(chip[1])}</span>
       </div>
-      <div class="tcard-meta">${naam}${esc(dagenTekst(t.dagen))} · ${esc(t.start)}–${esc(t.eind)} · melding vanaf ${esc(t.drempel)} min</div>
+      <div class="tcard-meta">${t.naam && t.naam !== defaultNaam(t) ? `${esc(t.naam)}, ` : ''}${esc(dagenTekst(t.dagen))} ${esc(t.start)} – ${esc(t.eind)}</div>
     </div>
     ${notices}
     <div class="tcard-body">${body}</div>
   </article>`;
 }
 const skeleton = () => '<div class="skel"><span></span><span></span></div>'.repeat(3);
-
-async function refreshLive() {
-  const list = $('#live-list');
-  $('#nokey-banner').classList.toggle('hidden', !!state.apiKey);
-  const actieve = state.trajecten.filter((t) => t.actief);
-  if (!actieve.length) {
-    list.innerHTML = `<div class="notice info">${icon('info')}<div><strong>Geen actieve trajecten</strong><p>Voeg er een toe of zet er een aan bij <a href="#" data-goto="trajecten">Trajecten</a>.</p></div></div>`;
-    return;
-  }
-  if (!state.apiKey) {
-    list.innerHTML = actieve.map((t) => cardShell(t, ['neutral', 'Geen sleutel'], '<p class="empty">Live informatie verschijnt zodra je een API-sleutel hebt ingesteld.</p>')).join('');
-    return;
-  }
-  if (refreshing) return;
-  refreshing = true;
-  const rb = $('#btn-refresh');
-  rb.classList.add('spin'); rb.disabled = true;
-  if (!list.querySelector('.tcard .trips')) {
-    list.innerHTML = actieve.map((t) => cardShell(t, ['neutral', 'Laden…'], skeleton())).join('');
-  }
-
-  const stationCache = new Map();
-  const disruptionsFor = (code) => {
-    if (!stationCache.has(code)) stationCache.set(code, getStationDisruptions(code).catch(() => []));
-    return stationCache.get(code);
-  };
-
-  const cards = await Promise.all(actieve.map(async (t) => {
-    try { return await renderTrajectCard(t, disruptionsFor); }
-    catch (err) { return cardShell(t, ['bad', 'Fout'], `<p class="error">${esc(err.message)}</p>`); }
-  }));
-  // open uitgeklapte ritten behouden
-  const open = new Set($$('.trip details[open]').map((d) => d.closest('.trip').dataset.key));
-  list.innerHTML = cards.join('');
-  $$('.trip').forEach((li) => { if (open.has(li.dataset.key)) li.querySelector('details').open = true; });
-
-  $('#last-update').textContent = `Bijgewerkt om ${hhmm(new Date())}`;
-  rb.classList.remove('spin'); rb.disabled = false;
-  refreshing = false;
-}
 
 async function renderTrajectCard(t, disruptionsFor) {
   const now = new Date();
@@ -368,7 +337,7 @@ async function renderTrajectCard(t, disruptionsFor) {
   if (actiefNu) maybeNotify(t, analysed, onRoute, altKey);
 
   const chip = actiefNu ? STATUS_CHIP[sev] : ['neutral', `${fmtDay(vanaf)} ${hhmm(vanaf)}`];
-  const intro = actiefNu ? '' : `<p class="tcard-intro">Buiten je venster · eerste treinen ${esc(fmtDay(vanaf))} vanaf ${esc(t.start)}</p>`;
+  const intro = actiefNu ? '' : `<p class="tcard-intro">Buiten je tijdvenster, eerste treinen ${esc(fmtDay(vanaf))} vanaf ${esc(t.start)}</p>`;
   const tripsHtml = analysed.length
     ? `<ul class="trips">${analysed.map((a) => tripRow(a, a.key === altKey)).join('')}</ul>`
     : '<p class="empty">Geen treinen meer binnen het venster.</p>';
@@ -384,7 +353,7 @@ function legTime(p, a) {
   return `${hhmm(parseDate(p))}${delayTag(diffMin(p, a))}`;
 }
 
-function tripRow(a, isAlt) {
+function tripRow(a, isAlt, extra = '') {
   const dep = parseDate(a.pDep);
   const arr = a.pArr ? parseDate(a.pArr) : null;
   const chips = [];
@@ -416,8 +385,8 @@ function tripRow(a, isAlt) {
           <div class="trip-sub">
             ${icon('clock')}<span>${fmtDur(a.duur)}</span><span class="sep"></span>
             ${icon('transfer')}<span>${a.transfers ? `${a.transfers}×` : 'direct'}</span><span class="sep"></span>
-            <span class="product">${esc(a.products.join(' · ') || 'Trein')}</span>
-            ${chips.join('')}
+            <span class="product">${esc(a.products.join(', ') || 'Trein')}</span>
+            ${chips.join('')}${extra}
           </div>
         </div>
         <div class="track${trackCls}"><small>Spoor</small><b>${esc(a.aTrack || '–')}</b></div>
@@ -474,30 +443,27 @@ async function notify(title, body, tag) {
 
 /* ---------- TRAJECTEN ---------- */
 function renderTrajecten() {
+  renderRooster();
   const el = $('#traject-list');
   if (!state.trajecten.length) {
     el.innerHTML = `<div class="notice info">${icon('info')}<div><strong>Nog geen trajecten</strong><p>Maak er een aan met "Nieuw traject".</p></div></div>`;
     return;
   }
   el.innerHTML = state.trajecten.map((t) => `
-    <article class="titem${t.actief ? '' : ' off'}">
-      <div>
-        ${t.naam && t.naam !== defaultNaam(t) ? `<div class="titem-name">${esc(t.naam)}</div>` : ''}
-        <div class="titem-route">
-          <div class="mini-line"><span class="d"></span><span class="l"></span><span class="d"></span></div>
-          <div class="titem-stations"><span>${esc(t.van.naam)}<small>${esc(t.van.code)}</small></span><span>${esc(t.naar.naam)}<small>${esc(t.naar.code)}</small></span></div>
-        </div>
-        <div class="titem-info">
-          <div class="daychips">${DAG_VOLGORDE.map((d) => `<span class="${t.dagen.includes(d) ? 'on' : ''}">${DAGEN[d]}</span>`).join('')}</div>
-          <span>${esc(t.start)}–${esc(t.eind)}</span>
-          <span>melding vanaf ${esc(t.drempel)} min</span>
+    <article class="titem${t.actief ? '' : ' off'}${richting(t)}">
+      <div class="titem-route">
+        <span class="mini-line" aria-hidden="true"></span>
+        <div class="titem-stations">
+          <b>${esc(t.van.naam)}</b>
+          <span class="titem-info">${t.naam && t.naam !== defaultNaam(t) ? `${esc(t.naam)}, ` : ''}${esc(dagenTekst(t.dagen))} ${esc(t.start)} – ${esc(t.eind)}, meld vanaf ${esc(t.drempel)} min</span>
+          <b>${esc(t.naar.naam)}</b>
         </div>
       </div>
+      <input type="checkbox" class="switch" data-act="toggle" data-id="${esc(t.id)}" ${t.actief ? 'checked' : ''} aria-label="${esc(defaultNaam(t))} bewaken">
       <div class="titem-actions">
-        <input type="checkbox" class="switch" data-act="toggle" data-id="${esc(t.id)}" ${t.actief ? 'checked' : ''} aria-label="Actief" title="${t.actief ? 'Actief' : 'Gepauzeerd'}">
-        <button class="icon-btn" data-act="reverse" data-id="${esc(t.id)}" title="Retourtraject maken" aria-label="Retourtraject maken">${icon('swap')}</button>
-        <button class="icon-btn" data-act="edit" data-id="${esc(t.id)}" title="Bewerken" aria-label="Bewerken">${icon('edit')}</button>
-        <button class="icon-btn danger" data-act="delete" data-id="${esc(t.id)}" title="Verwijderen" aria-label="Verwijderen">${icon('trash')}</button>
+        <button class="btn ghost" data-act="edit" data-id="${esc(t.id)}">Bewerken</button>
+        <button class="btn ghost" data-act="reverse" data-id="${esc(t.id)}">Retour maken</button>
+        <button class="btn ghost danger" data-act="delete" data-id="${esc(t.id)}">Verwijderen</button>
       </div>
     </article>`).join('');
 }
@@ -607,7 +573,9 @@ let searchT;
 
 // export / import
 $('#btn-export').addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify({ versie: 1, trajecten: state.trajecten }, null, 2)], { type: 'application/json' });
+  const inhoud = JSON.stringify({ versie: 2, trajecten: state.trajecten, rooster: state.rooster }, null, 2);
+  if (ANDROID) { window.OVAndroid.bewaar('ov-trajecten.json', inhoud); return; }
+  const blob = new Blob([inhoud], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'ov-trajecten.json';
@@ -622,8 +590,9 @@ $('#file-import').addEventListener('change', async (e) => {
     const list = Array.isArray(data) ? data : data.trajecten;
     if (!Array.isArray(list) || !list.every((t) => t.van?.code && t.naar?.code && Array.isArray(t.dagen))) throw new Error();
     state.trajecten = list.map((t) => ({ id: t.id || uid(), naam: t.naam || `${t.van.naam} → ${t.naar.naam}`, start: '07:30', eind: '19:00', drempel: 5, actief: true, ...t }));
+    if (data.rooster) state.rooster = P.schoon(data.rooster);
     saveState(); renderTrajecten();
-    toast(`${list.length} traject(en) geïmporteerd`);
+    toast(`${list.length} traject(en)${data.rooster ? ' en je rooster' : ''} geïmporteerd`);
   } catch {
     toast('Ongeldig bestand');
   }
@@ -655,8 +624,8 @@ $('#btn-showkey').addEventListener('click', (e) => {
   sform.apiKey.type = show ? 'text' : 'password';
   e.currentTarget.textContent = show ? 'Verberg' : 'Toon';
 });
-sform.addEventListener('submit', async (e) => {
-  e.preventDefault();
+sform.addEventListener('submit', (e) => e.preventDefault());
+sform.addEventListener('change', async () => {
   state.apiKey = sform.apiKey.value.trim();
   state.settings.refreshSec = Number(sform.refreshSec.value);
   state.settings.aantal = Number(sform.aantal.value);
@@ -667,7 +636,7 @@ sform.addEventListener('submit', async (e) => {
   }
   saveState();
   scheduleRefresh();
-  toast('Instellingen opgeslagen');
+  toast('Opgeslagen');
 });
 $('#btn-test').addEventListener('click', async () => {
   const prev = state.apiKey;
@@ -686,7 +655,7 @@ $('#btn-test').addEventListener('click', async () => {
 
 
 /* ---------- PUSHMELDINGEN (via Worker) ---------- */
-const pushConfigured = () => !WORKER_API.includes('__');
+const pushConfigured = () => !ANDROID && !WORKER_API.includes('__');
 const pushSupported = () => pushConfigured() && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 function b64ToU8(b64) {
   const s = b64.replace(/-/g, '+').replace(/_/g, '/');
@@ -730,15 +699,16 @@ function renderPush(error) {
   const actief = state.trajecten.filter((t) => t.actief).length;
   $('#push-title').textContent = error ? 'Pushmeldingen: probleem' : on ? 'Pushmeldingen staan aan' : 'Pushmeldingen staan uit';
   $('#push-sub').textContent = error ? error
+    : ANDROID ? 'Nog niet beschikbaar in de Android-app.'
     : !pushConfigured() ? 'De meldingsserver wordt nog ingericht.'
     : !pushSupported() ? 'Deze browser ondersteunt geen pushmeldingen. Gebruik de Android-app of Chrome.'
     : on ? `Elke minuut wordt gecontroleerd voor ${actief} actief traject${actief === 1 ? '' : 'en'}, ook als de app dicht is.`
     : 'Krijg een melding bij vertraging, uitval of storing, ook als de app dicht is. Er wordt elke minuut gecontroleerd binnen je tijdvensters.';
-  $('#btn-push-on').classList.toggle('hidden', on);
   $('#btn-push-on').disabled = !pushSupported();
   $('#btn-push-test').classList.toggle('hidden', !on);
   $('#btn-push-off').classList.toggle('hidden', !on);
-  $('#row-local-notify').classList.toggle('hidden', on);
+  $('#btn-push-on').classList.toggle('hidden', on || ANDROID);
+  $('#row-local-notify').classList.toggle('hidden', on || ANDROID);
 }
 $('#btn-push-on').addEventListener('click', async (e) => {
   const btn = e.currentTarget;
@@ -779,21 +749,25 @@ renderPush();
 
 /* ---------- UITERLIJK ---------- */
 const THEMES = [
-  { id: 'minimal', naam: 'Minimal', desc: 'Strak zwart-wit (standaard)' },
+  { id: 'daglijn', naam: 'Daglijn', desc: 'Oranje, petrol en groen (standaard)' },
+  { id: 'minimal', naam: 'Minimal', desc: 'Strak zwart-wit' },
   { id: 'spoor', naam: 'Spoor', desc: 'Geel & blauw' },
   { id: 'oceaan', naam: 'Oceaan', desc: 'Teal verloop' },
   { id: 'vertrekbord', naam: 'Vertrekbord', desc: 'Stationsbord' },
   { id: 'bloesem', naam: 'Bloesem', desc: 'Zacht & rond' },
 ];
+const smal = matchMedia('(max-width: 760px)');
+smal.addEventListener?.('change', () => applyTheme());
 const darkMq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
 const resolvedMode = () => (state.settings.mode === 'auto' ? (darkMq?.matches ? 'dark' : 'light') : state.settings.mode);
 function applyTheme() {
   const root = document.documentElement;
-  root.dataset.theme = THEMES.some((t) => t.id === state.settings.theme) ? state.settings.theme : 'minimal';
+  root.dataset.theme = THEMES.some((t) => t.id === state.settings.theme) ? state.settings.theme : 'daglijn';
   root.dataset.mode = resolvedMode();
-  const bar = getComputedStyle(root).getPropertyValue('--appbar-bg').trim();
+  const bar = getComputedStyle(root).getPropertyValue(smal.matches ? '--bg' : '--appbar-bg').trim();
   const solid = (bar.match(/#[0-9a-f]{3,8}/i) || [bar])[0];
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', solid);
+  window.OVAndroid?.kleuren(solid, getComputedStyle(root).getPropertyValue('--surface').trim(), root.dataset.mode === 'dark');
   renderThemePicker();
 }
 function renderThemePicker() {
@@ -837,11 +811,9 @@ function scheduleRefresh() {
   if (s > 0) timer = setInterval(() => { if (liveVisible()) refreshLive(); }, s * 1000);
 }
 document.addEventListener('visibilitychange', () => { if (liveVisible()) refreshLive(); });
-$('#btn-refresh').addEventListener('click', refreshLive);
+$('#btn-refresh').addEventListener('click', () => refreshLive());
 
 /* ---------- start ---------- */
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+if (!ANDROID && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-scheduleRefresh();
-showTab(state.apiKey ? 'live' : 'instellingen');
