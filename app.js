@@ -573,7 +573,9 @@ let searchT;
 
 // export / import
 $('#btn-export').addEventListener('click', () => {
-  const inhoud = JSON.stringify({ versie: 2, trajecten: state.trajecten, rooster: state.rooster }, null, 2);
+  // Een agendalink is persoonlijk: wie hem heeft, kan de agenda lezen. Die gaat dus niet mee.
+  const agenda = state.rooster.agenda && { ...state.rooster.agenda, link: '' };
+  const inhoud = JSON.stringify({ versie: 2, trajecten: state.trajecten, rooster: { ...state.rooster, agenda } }, null, 2);
   if (ANDROID) { window.OVAndroid.bewaar('ov-trajecten.json', inhoud); return; }
   const blob = new Blob([inhoud], { type: 'application/json' });
   const a = document.createElement('a');

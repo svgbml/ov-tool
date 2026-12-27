@@ -1,5 +1,8 @@
 package nl.ovtool;
 
+import java.io.UnsupportedEncodingException;
+import java.net.URLDecoder;
+
 /** Bepaalt welk adres op internet bij een verzoek van de webapp hoort. Al het andere komt uit de app zelf. */
 final class Doorgeven {
     static final String NS = "https://gateway.apiportal.ns.nl";
@@ -11,6 +14,11 @@ final class Doorgeven {
         String q = vraag == null || vraag.isEmpty() ? "" : "?" + vraag;
         if (pad.startsWith("/ns/") && !pad.contains("..")) return NS + pad.substring(3) + q;
         if (pad.matches("/api/archief/20\\d{2}-(0[1-9]|1[0-2])")) return ARCHIEF + pad.substring(13) + ".csv.gz";
+        if (pad.equals("/agenda") && vraag != null) {
+            // De agendalink die de gebruiker zelf heeft ingevuld; alleen versleuteld.
+            try { String u = URLDecoder.decode(vraag, "UTF-8"); return u.startsWith("https://") ? u : null; }
+            catch (UnsupportedEncodingException | IllegalArgumentException e) { return null; }
+        }
         return null;
     }
 

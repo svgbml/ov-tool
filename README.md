@@ -10,6 +10,7 @@ actuele vertrektijden, vertraging, uitval, storingen/werkzaamheden en een **alte
   Standaard: Tilburg ⇄ Breda, ma–vr 07:30–19:00, melden vanaf 5 min.
 - **Vandaag**: welke trein je neemt om op tijd in de les te zijn, met een dagbalk en een daglijn, en welke trein je daarna terug neemt. Zonder lesrooster zie je per traject de volgende treinen.
 - **Week**: dezelfde balk voor elke lesdag. Een afwijkende dag pas je los aan.
+- **Rooster inlezen**: een agendabestand (.ics) bepaalt per datum je lestijd, van de eerste tot en met de laatste les. Je kiest zelf welke afspraken meetellen. In de Android-app kun je ook een agendalink volgen; die blijft op je apparaat en gaat niet mee in de export.
 - **Reistijd rond je les**: tussen aankomst en les rekent de app de reis van station naar school mee, plus een marge. Standaard 15 minuten heen, 15 minuten terug en 5 minuten marge, aan te passen bij *Trajecten*.
 - **Storingen** op het traject (Disruptions API), overige meldingen rond de stations ingeklapt.
 - **Browsermeldingen** bij vertraging ≥ drempel, uitval of storing (zolang de app open staat), inclusief alternatief.
@@ -50,7 +51,6 @@ De oudere variant in `android/build-apk.sh` opent de website en werkt alleen als
 
 ## Gepland
 - Achtergrond-checker (GitHub Actions cron) met push via ntfy/Telegram, zodat meldingen ook komen als de app dicht is.
-- Koppeling met Google Agenda: alleen checken op dagen met les/dienst.
 - Bus/tram via OVapi.
 
 Data: NS. Deze app is niet van of door NS.

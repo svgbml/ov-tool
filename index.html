@@ -88,7 +88,13 @@
         </div>
         <div>
           <h2>Lesrooster</h2>
-          <p class="hint">Hieruit kiest de app je treinen. Kies een dag om de lestijd in te vullen. Wijkt één dag af, wijzig die dan bij Vandaag of Week.</p>
+          <p class="hint">Hieruit kiest de app je treinen. <span id="agenda-uitleg"></span> Wijkt één dag af, wijzig die dan bij Vandaag of Week.</p>
+          <label class="row-item action"><span><b>Rooster inlezen</b><small>Agendabestand (.ics) van je rooster of agenda</small></span><svg viewBox="0 0 24 24"><use href="#i-plus"/></svg><input type="file" id="agenda-bestand" accept=".ics,text/calendar" hidden></label>
+          <form id="agenda-link-rij" class="agenda-link hidden" autocomplete="off">
+            <label for="agenda-link"><b>Of volg een agendalink</b><small>De app leest de link opnieuw als je hem opent, hooguit elke 6 uur</small></label>
+            <span><input type="url" id="agenda-link" placeholder="https:// of webcal://" inputmode="url"><button class="btn secondary">Volgen</button></span>
+          </form>
+          <div id="agenda-stand"></div>
           <div id="rooster-lijst"></div>
           <div id="rooster-los"></div>
           <form id="rooster-form" class="section" autocomplete="off">
@@ -300,6 +306,7 @@
   </svg>
   <script src="claims.js"></script>
   <script src="planning.js"></script>
+  <script src="agenda.js"></script>
   <script src="app.js"></script>
   <script src="terug.js"></script>
   <script src="vandaag.js"></script>

@@ -6,7 +6,7 @@
 
 globalThis.OVPlanning = (() => {
   const MIN = 60000;
-  const STANDAARD = { dagen: {}, uitzonderingen: {}, heen: '', naarLes: 15, naarStation: 15, marge: 5 };
+  const STANDAARD = { dagen: {}, uitzonderingen: {}, agenda: null, heen: '', naarLes: 15, naarStation: 15, marge: 5 };
 
   const pad = (n) => String(n).padStart(2, '0');
   const isoDag = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -18,6 +18,18 @@ globalThis.OVPlanning = (() => {
   const geldig = (l) => /^\d{2}:\d{2}$/.test(l?.start) && /^\d{2}:\d{2}$/.test(l?.eind) && l.start < l.eind;
   const getal = (v, std) => (v !== '' && v !== null && Number.isFinite(Number(v)) ? Math.min(120, Math.max(0, Math.round(Number(v)))) : std);
 
+  /** Ingelezen agenda: afspraken per datum, de periode die het bestand beslaat en de namen die niet meetellen. */
+  function schoneAgenda(a) {
+    const datum = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+    if (!a || !datum(a.van) || !datum(a.tot) || !Array.isArray(a.items)) return null;
+    const items = a.items.filter((i) => datum(i?.dag) && geldig(i)).map((i) => ({ dag: i.dag, start: i.start, eind: i.eind, naam: String(i.naam || '') }));
+    if (!items.length) return null;
+    return {
+      van: a.van, tot: a.tot, items, uit: Array.isArray(a.uit) ? a.uit.map(String) : [], bron: String(a.bron || ''),
+      link: /^https:\/\//.test(a.link) ? a.link : '', gelezen: Number(a.gelezen) || 0, fout: !!a.fout,
+    };
+  }
+
   /** Maakt van opgeslagen of geïmporteerde gegevens een volledig, geldig rooster. */
   function schoon(r) {
     const uit = { ...STANDAARD, dagen: {}, uitzonderingen: {} };
@@ -27,18 +39,29 @@ globalThis.OVPlanning = (() => {
       if (l === 'vrij') uit.uitzonderingen[dag] = 'vrij';
       else if (geldig(l)) uit.uitzonderingen[dag] = { start: l.start, eind: l.eind };
     }
+    uit.agenda = schoneAgenda(r?.agenda);
     uit.heen = typeof r?.heen === 'string' ? r.heen : '';
     for (const k of ['naarLes', 'naarStation', 'marge']) uit[k] = getal(r?.[k], STANDAARD[k]);
     return uit;
   }
-  const ingevuld = (r) => Object.keys(r.dagen).length > 0 || Object.values(r.uitzonderingen).some((l) => l !== 'vrij');
+  const ingevuld = (r) => !!r.agenda || Object.keys(r.dagen).length > 0 || Object.values(r.uitzonderingen).some((l) => l !== 'vrij');
 
-  /** Les op een datum: een uitzondering voor die datum gaat voor het weekrooster. */
-  function lesOp(r, dag) {
-    const l = r.uitzonderingen[isoDag(dag)] ?? r.dagen[dag.getDay()];
-    return l && l !== 'vrij' ? { start: op(dag, l.start), eind: op(dag, l.eind) } : null;
+  /** Beslaat de ingelezen agenda deze datum? Dan is een dag zonder afspraak een vrije dag. */
+  const inAgenda = (r, dag) => { const d = isoDag(dag); return !!r.agenda && d >= r.agenda.van && d <= r.agenda.tot; };
+  /** Lestijd op een datum: eerst een eigen wijziging, dan de agenda (begin eerste tot einde laatste les), dan het weekrooster. */
+  function lestijd(r, dag) {
+    const d = isoDag(dag);
+    const eigen = r.uitzonderingen[d];
+    if (eigen) return eigen === 'vrij' ? null : eigen;
+    if (!inAgenda(r, dag)) return r.dagen[dag.getDay()] || null;
+    const l = r.agenda.items.filter((i) => i.dag === d && !r.agenda.uit.includes(i.naam));
+    return l.length ? { start: l.map((i) => i.start).sort()[0], eind: l.map((i) => i.eind).sort().at(-1) } : null;
   }
-  function volgendeLes(r, vanaf, dagen = 14) {
+  function lesOp(r, dag) {
+    const l = lestijd(r, dag);
+    return l ? { start: op(dag, l.start), eind: op(dag, l.eind) } : null;
+  }
+  function volgendeLes(r, vanaf, dagen = 70) {
     for (let i = 0; i < dagen; i++) {
       const dag = plusDagen(vanaf, i);
       const les = lesOp(r, dag);
@@ -84,5 +107,5 @@ globalThis.OVPlanning = (() => {
   /** Is er iets mis met deze reis? Dan is de keuze anders dan gepland, vertraagd, of ben je te laat. */
   const letOp = (k) => !!k && (!k.keus || k.keus.sev !== 'ok' || (!!k.gepland && k.gepland.key !== k.keus.key) || k.over < 0);
 
-  return { STANDAARD, schoon, ingevuld, lesOp, volgendeLes, maandagVan, plusDagen, isoDag, uiterlijkeAankomst, vroegsteVertrek, kiesHeen, kiesTerug, binnenkomst, letOp, minuten };
+  return { STANDAARD, schoon, ingevuld, inAgenda, lestijd, lesOp, volgendeLes, maandagVan, plusDagen, isoDag, uiterlijkeAankomst, vroegsteVertrek, kiesHeen, kiesTerug, binnenkomst, letOp, minuten };
 })();
