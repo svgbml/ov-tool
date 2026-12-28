@@ -12,6 +12,7 @@ actuele vertrektijden, vertraging, uitval, storingen/werkzaamheden en een **alte
 - **Week**: dezelfde balk voor elke lesdag. Een afwijkende dag pas je los aan.
 - **Rooster inlezen**: een agendabestand (.ics) bepaalt per datum je lestijd, van de eerste tot en met de laatste les. Je kiest zelf welke afspraken meetellen. In de Android-app kun je ook een agenda op je telefoon kiezen, zoals Google Agenda (alleen lezen, zonder aparte inlog), of een agendalink volgen. De link en de naam van de agenda blijven op je apparaat en gaan niet mee in de export; de ingelezen lestijden wel.
 - **Reistijd rond je les**: tussen aankomst en les rekent de app de reis van station naar school mee, plus een marge. Standaard 15 minuten heen, 15 minuten terug en 5 minuten marge, aan te passen bij *Trajecten*.
+- **Drukteverwachting** van NS bij elke trein: rustig, gemiddeld druk of druk. Wordt je trein druk, dan noemt de app een rustiger trein die ook past, hooguit drie kwartier eerder (heen) of later (terug).
 - **Storingen** op het traject (Disruptions API), overige meldingen rond de stations ingeklapt.
 - **Browsermeldingen** bij vertraging ≥ drempel, uitval of storing (zolang de app open staat), inclusief alternatief.
 - **Geld terug bij vertraging**: leest je reishistorie, zoekt de vertraging van elke treinreis op en zet claims klaar (zie hieronder).
@@ -55,6 +56,8 @@ De app zet hiervoor een wekker en laadt de webapp dan kort zonder scherm (`Contr
 **Batterij.** Op een lesdag wekt de app je telefoon ongeveer zeven keer, op andere dagen niet of een enkele keer. Rooster en reizen bijwerken gebeurt pas als je telefoon toch al wakker is. De treinen van morgen worden vooraf opgezocht, zodat er 's nachts geen controle nodig is. Met batterijbesparing aan blijven alleen de controles op het moment van vertrek over en worden er geen reizen opgehaald. Mislukt een controle vaker, dan wordt de wachttijd steeds langer.
 
 Zonder verbinding krijg je de trein die eerder is opgezocht, met de mededeling dat vertraging niet gecontroleerd is. Na *Gedwongen stoppen* komen er geen meldingen tot je de app weer opent.
+
+**Widget.** Zet hem op je startscherm via *Instellingen → Widget op je startscherm zetten*, of via de widgetlijst van Android. Hij toont je volgende trein met spoor, vertraging en drukte: eerst de trein naar je les, na vertrek de trein terug, daarna die van je volgende lesdag. De widget wekt je telefoon niet; hij wordt bijgewerkt als die al wakker is. *Stand van* geeft aan hoe oud de gegevens zijn, en met het pijltje werk je hem zelf bij. Tekenen gebeurt in `Widget.java`, wat er staat bepaalt `widget.js`.
 
 **Reizen vanzelf ophalen.** Na het koppelen van je OV-chipkaart haalt de app je reizen elke dag, week of maand op, ook als de app dicht is. Dat werkt zolang je inlog bij ov-chipkaart.nl geldig is. Is die verlopen, dan vraagt de app hooguit eens per week om opnieuw in te loggen.
 

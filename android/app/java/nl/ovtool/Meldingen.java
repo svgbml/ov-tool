@@ -80,7 +80,8 @@ final class Meldingen {
     static void onderhoud(Context c, long vanaf) {
         if (!aan(c)) return;
         long nu = System.currentTimeMillis();
-        wekkers(c).set(AlarmManager.RTC, Math.max(nu + 1000, Math.min(vanaf, nu + 24 * 60 * MIN)), wekker(c, ONDERHOUD));
+        // Met een venster, want anders mag Android dit uren uitstellen, ook als de telefoon in gebruik is.
+        wekkers(c).setWindow(AlarmManager.RTC, Math.max(nu + 1000, Math.min(vanaf, nu + 24 * 60 * MIN)), 10 * MIN, wekker(c, ONDERHOUD));
     }
     /** Wachttijd na een mislukte controle: tien minuten, en telkens dubbel zo lang tot ruim vijf uur. */
     static long opnieuw(int mislukt) { return (10 * MIN) << Math.min(Math.max(mislukt, 0), 5); }

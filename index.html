@@ -214,6 +214,7 @@
                 <button type="button" class="row-item action" id="meld-test"><span><b>Testmelding sturen</b></span><svg viewBox="0 0 24 24"><use href="#i-chevron"/></svg></button>
               </div>
             </div>
+            <button type="button" class="row-item action hidden" id="widget-zet"><span><b>Widget op je startscherm zetten</b><small>Toont je volgende trein met spoor, vertraging en drukte</small></span><svg viewBox="0 0 24 24"><use href="#i-chevron"/></svg></button>
             <label class="row-item" id="row-local-notify"><span><b>Melding terwijl de app open is</b><small>Zonder push, alleen zolang de app open staat</small></span>
               <input type="checkbox" name="notify" class="switch">
             </label>
@@ -225,7 +226,7 @@
         <div class="row-item"><span><b id="versie-nu"></b><small id="versie-uitleg" role="status">Zoekt één keer per dag naar een nieuwe versie</small></span>
           <button type="button" class="btn secondary" id="btn-update">Zoeken</button></div>
       </div>
-      <p class="footnote">Alles blijft op dit apparaat. Reisinformatie: NS Reisinformatie API &amp; Disruptions API. OV-tool is een persoonlijk project en niet van NS.</p>
+      <p class="footnote">Alles blijft op dit apparaat. Reisinformatie en drukteverwachting: NS Reisinformatie API &amp; Disruptions API. OV-tool is een persoonlijk project en niet van NS.</p>
       </div>
     </section>
   </main>
@@ -331,6 +332,7 @@
   <script src="planning.js"></script>
   <script src="agenda.js"></script>
   <script src="meldingen.js"></script>
+  <script src="widget.js"></script>
   <script src="app.js"></script>
   <script src="terug.js"></script>
   <script src="vandaag.js"></script>

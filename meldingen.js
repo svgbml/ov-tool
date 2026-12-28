@@ -26,9 +26,10 @@ globalThis.OVMeldingen = (() => {
   /** Na de vertrekmelding: nog controleren zolang de trein er dan nog niet is, anders null. */
   const naVertrek = (k, nu, letten) => (letten && ms(k.aDep) - (nu + STAP_LAAT * MIN) >= 2 * MIN ? nu + STAP_LAAT * MIN : null);
   /** Voor een controle hoeft niet alles opgehaald: 'heen', 'terug', of null als de laatst bekende treinen volstaan. */
-  function nodig({ nu, les, verwacht, r }) {
+  function nodig({ nu, les, verwacht, r, dwing = false }) {
     if (!les) return null;
     const k = verwacht?.heen;
+    if (dwing) return +nu < +les.start && !(k && +nu >= ms(k.aDep)) ? 'heen' : +nu > +les.eind + 180 * MIN ? null : 'terug';
     if (+nu < +les.start && !(k && +nu >= ms(k.aDep))) return k && +nu < vanHuis(k, r.huis) - (LOOD + VOORAF) * MIN ? null : 'heen';
     return +nu < +les.eind - NA_LES * MIN || +nu > +les.eind + 180 * MIN ? null : 'terug';
   }
@@ -37,7 +38,8 @@ globalThis.OVMeldingen = (() => {
 
   function verslag(t, zeker) {
     if (!zeker) return 'Vertraging en uitval zijn niet gecontroleerd: er was geen verbinding.';
-    return t.delay > 0 ? `De trein heeft ${min(t.delay)} vertraging.` : t.sev === 'ok' ? 'De trein rijdt op tijd.' : '';
+    const stand = t.delay > 0 ? `De trein heeft ${min(t.delay)} vertraging.` : t.sev === 'ok' ? 'De trein rijdt op tijd.' : '';
+    return zin(stand, t.druk === 3 ? 'NS verwacht dat het druk is.' : '');
   }
   const school = (k) => (k.over === undefined ? '' : k.over >= 0 ? `Je bent ${min(k.over)} voor je les op school.` : `Je komt ${min(-k.over)} te laat in de les.`);
   const zin = (...delen) => delen.filter(Boolean).join(' ');

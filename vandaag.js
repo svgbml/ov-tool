@@ -160,6 +160,12 @@ function treinInfo(t) {
   const soort = t.products.map((p) => ({ IC: 'Intercity', SPR: 'Sprinter' }[p] || p)).join(' en ') || 'Trein';
   return `${esc(soort)}, ${t.duur || P.minuten(t.aDep, t.aArr)} min${t.transfers ? `, ${t.transfers}× overstappen` : ''}`;
 }
+/** Drukteverwachting van NS bij de gekozen trein, met een rustiger trein als die er is. */
+function drukInfo(k, les) {
+  if (!k.keus.druk) return '';
+  const beter = P.rustiger(k, les, state.rooster, new Date());
+  return `, <span class="drukte d${k.keus.druk}">${DRUKTE[k.keus.druk]} verwacht</span>${beter ? `. De ${tijd(beter.pDep)} is rustiger` : ''}`;
+}
 const perron = (naam, t) => `${esc(naam)}${t.aTrack ? `, <span class="${t.pTrack && t.aTrack !== t.pTrack ? 'gewijzigd' : ''}">spoor ${esc(t.aTrack)}</span>` : ''}`;
 
 function daglijn({ les, heen, terug, routes }) {
@@ -167,7 +173,7 @@ function daglijn({ les, heen, terug, routes }) {
   const rijen = [];
   const h = heen?.keus; const t = terug?.keus;
   if (h) {
-    rijen.push(stap(metVertraging(h.pDep, h.aDep), perron(routes.heen.van.naam, h), treinInfo(h), { lijn: 'trein', kleur: 'heen' }));
+    rijen.push(stap(metVertraging(h.pDep, h.aDep), perron(routes.heen.van.naam, h), treinInfo(h) + drukInfo(heen, les), { lijn: 'trein', kleur: 'heen' }));
     rijen.push(stap(metVertraging(h.pArr, h.aArr), esc(routes.heen.naar.naam), r.naarLes ? `Nog ${r.naarLes} min naar school` : '', { lijn: 'lopen', kleur: 'heen' }));
     if (r.naarLes) rijen.push(stap(tijd(heen.binnen), 'Op school', heen.over >= 0 ? `${duur(heen.over)} tot je les` : `<span class="telaat">${min(-heen.over)} te laat</span>`, { lijn: 'lopen', kleur: 'school' }));
   }
@@ -175,7 +181,7 @@ function daglijn({ les, heen, terug, routes }) {
   if (t) {
     const wacht = P.minuten(terug.opStation, t.aDep);
     if (r.naarStation) rijen.push(stap(tijd(terug.opStation), 'Op het station', wacht > 0 ? `${duur(wacht)} tot je trein` : '', { lijn: 'lopen', kleur: 'school' }));
-    rijen.push(stap(metVertraging(t.pDep, t.aDep), perron(routes.terug.van.naam, t), treinInfo(t), { lijn: 'trein', kleur: 'terug' }));
+    rijen.push(stap(metVertraging(t.pDep, t.aDep), perron(routes.terug.van.naam, t), treinInfo(t) + drukInfo(terug, les), { lijn: 'trein', kleur: 'terug' }));
     rijen.push(stap(metVertraging(t.pArr, t.aArr), esc(routes.terug.naar.naam), '', { kleur: 'terug' }));
   }
   return `<ol class="daglijn">${rijen.join('')}</ol>`;
@@ -306,6 +312,7 @@ async function toonDag(mijn) {
   if (mijn !== ronde) return;
   laatste = { plan, storingen };
   tekenDag();
+  if (vandaag || !weergave.dag) zetWidget(nu, { [P.isoDag(plan.dag)]: { heen: plan.heen?.keus, terug: plan.terug?.keus, om: +nu } });
   const terugEerst = vandaag && (nu >= keuze.les.start || !plan.heen);
   const heenLijst = terugEerst ? '' : andereTreinen(`Andere treinen naar ${esc(routes.heen.naar.naam)}`, plan.heen, nu, keuze.les);
   const terugLijst = andereTreinen(`Andere treinen naar ${esc(routes.terug.naar.naam)}`, plan.terug, nu);
@@ -644,11 +651,12 @@ function zetAchtergrond() {
   const stand = JSON.stringify([state.apiKey, state.trajecten, { ...state.rooster, agenda }, state.settings.meldingen, state.settings.ophalen, !!kaart.gekoppeld, !!kaart.inloggen]);
   const anders = !!gemeldeStand && stand !== gemeldeStand;
   gemeldeStand = stand;
-  window.OVAndroid.achtergrond(state.settings.meldingen.aan || kaartWanneer() !== null, anders);
+  window.OVAndroid.achtergrond(state.settings.meldingen.aan || kaartWanneer() !== null || window.OVAndroid.widgets(), anders);
 }
 function renderMeldingen() {
   $('#app-meldingen').classList.toggle('hidden', !ANDROID);
   if (!ANDROID) return;
+  $('#widget-zet').classList.toggle('hidden', !window.OVAndroid.kanWidget() || window.OVAndroid.widgets());
   const m = state.settings.meldingen;
   const [mag, accu, laatst, volgende] = window.OVAndroid.meldStand().split('|');
   const uur = (t) => new Date(Number(t)).toLocaleString('nl-NL', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
@@ -667,6 +675,7 @@ $('#app-meldingen').addEventListener('change', (e) => {
   state.settings.meldingen[k] = e.target.checked;
   saveState(); zetAchtergrond(); renderMeldingen();
 });
+$('#widget-zet').addEventListener('click', () => window.OVAndroid.zetWidget());
 $('#meld-accu').addEventListener('click', () => window.OVAndroid.vraagAccu());
 $('#meld-test').addEventListener('click', () => window.OVAndroid.meld('test', 'Testmelding van OV-tool', 'Zo ziet een melding eruit.'));
 // Android heeft antwoord op een vraag om toestemming.
@@ -681,6 +690,27 @@ window.ovRecht = (wat, ja) => {
 const MELD_KEY = 'ovtool.meld.v1'; // { dag, heen, terug, let-heen, let-terug, fout, verwacht: { dag, heen, terug } }
 const binnen = (belofte, sec) => Promise.race([belofte, new Promise((_, nee) => setTimeout(() => nee(new Error('te laat')), sec * 1000))]);
 
+// Bekende treinen gelden alleen voor dezelfde dag, lestijd, route en reistijden.
+const pastBij = (dag, les) => JSON.stringify([P.isoDag(dag), les, Object.values(lesRoutes() || {}).map((t) => [t.van.code, t.naar.code]), ['huis', 'naarLes', 'naarStation', 'marge'].map((k) => state.rooster[k])]);
+const meldGeheugen = () => { try { return JSON.parse(localStorage.getItem(MELD_KEY)) || {}; } catch { return {}; } };
+
+/** Geeft de widget op het startscherm de komende treinen. treinen: { datum: { heen, terug, om } } met wat nu bekend is. */
+function zetWidget(nu, treinen, mislukt = false) {
+  if (!ANDROID || !window.OVAndroid.widgets()) return;
+  const routes = lesRoutes();
+  let beelden;
+  if (!state.apiKey) beelden = OVWidget.los(nu, 'Je volgende trein', 'Vul in de app eerst je NS API-sleutel in');
+  else if (!routes || !P.ingevuld(state.rooster)) beelden = OVWidget.los(nu, 'Je volgende trein', 'Vul in de app eerst je lesrooster in');
+  else {
+    const { verwacht } = meldGeheugen();
+    const vandaag = P.lesOp(state.rooster, nu);
+    const dagen = [vandaag && { dag: nu, les: vandaag }, P.volgendeLes(state.rooster, P.plusDagen(nu, 1))].filter(Boolean)
+      .map(({ dag, les }) => ({ dag, les, ...(verwacht?.past === pastBij(dag, les) ? { heen: verwacht.heen, terug: verwacht.terug, om: verwacht.om } : {}), ...treinen[P.isoDag(dag)] }));
+    beelden = OVWidget.beelden({ nu, dagen, r: state.rooster, naar: { heen: routes.heen.naar.naam, terug: routes.terug.naar.naam } });
+  }
+  window.OVAndroid.widget(JSON.stringify({ mislukt, beelden }));
+}
+
 /** Eén controle terwijl de app dicht is. Geeft { stipt, soepel }: wanneer de telefoon gewekt moet worden (of 0), en vanaf
  *  wanneer het onderhoud mag gebeuren. Dat laatste wekt de telefoon niet, maar wacht tot die toch al wakker is. */
 async function controleer(nu = new Date()) {
@@ -689,43 +719,56 @@ async function controleer(nu = new Date()) {
   const zuinig = window.OVAndroid.zuinig();
   const soepel = [+nu + 24 * UUR];
   let stipt = 0;
-  if (m.aan) {
-    let g = {};
-    try { g = JSON.parse(localStorage.getItem(MELD_KEY)) || {}; } catch { /* leeg beginnen */ }
-    const { verwacht: bekend, ...geheugen } = g;
-    // Bekende treinen gelden alleen voor dezelfde dag, lestijd, route en reistijden.
-    const past = (dag, les) => JSON.stringify([P.isoDag(dag), les, Object.values(lesRoutes() || {}).map((t) => [t.van.code, t.naar.code]), ['huis', 'naarLes', 'naarStation', 'marge'].map((k) => state.rooster[k])]);
+  let vandaagTreinen = {};
+  let mislukt = false;
+  const widget = window.OVAndroid.widgets();
+  const dwing = window.OVAndroid.vers(); // zelf op bijwerken getikt in de widget
+  if (m.aan || widget) {
+    // Alleen een widget: dezelfde momenten, maar zonder meldingen en zonder de telefoon te wekken.
+    const keuzes = m.aan ? m : { vertrek: false, vertraging: true };
+    const { verwacht: bekend, ...geheugen } = meldGeheugen();
+    const past = pastBij;
     const van = (dag, les) => (les && bekend?.past === past(dag, les) ? bekend : null);
-    const fase = () => { const les = P.lesOp(state.rooster, nu); return { les, wat: OVMeldingen.nodig({ nu, les, verwacht: van(nu, les), r: state.rooster }) }; };
+    const fase = () => { const les = P.lesOp(state.rooster, nu); return { les, wat: OVMeldingen.nodig({ nu, les, verwacht: van(nu, les), r: state.rooster, dwing }) }; };
     if ((onderhoud || fase().wat === 'heen') && !window.OVAndroid.opVoorgrond()) await binnen(werkAgendaBij(onderhoud ? 6 : 2), 12).catch(() => {});
     if (state.rooster.agenda?.link || state.rooster.agenda?.toestel) soepel.push(Math.max(+nu + UUR, state.rooster.agenda.gelezen + 6 * UUR));
     const routes = lesRoutes();
     if (routes && state.apiKey) {
       const { les, wat } = fase();
-      const verwacht = van(nu, les);
+      let verwacht = van(nu, les);
       let plan = null;
       if (wat) {
         plan = await binnen(wat === 'heen' ? planHeen(routes.heen, les, nu, true) : planTerug(routes.terug, les, nu, true), 18).then((p) => ({ [wat]: p })).catch(() => null);
       }
+      // De widget toont na vertrek meteen de terugreis. Die is meestal de avond ervoor al opgezocht.
+      if (widget && les && +nu < +les.eind && !verwacht?.terug && !plan?.terug) {
+        const terug = await binnen(planTerug(routes.terug, les, nu, true), 12).catch(() => null);
+        if (terug?.keus) verwacht = { ...verwacht, terug: terug.keus };
+      }
       // De storingen op het traject zijn alleen nodig om een afwijking uit te leggen.
-      const storing = plan && m.vertraging && P.letOp(plan[wat]) ? (await binnen(haalStoringen([routes[wat]]), 6).catch(() => ({ route: [] }))).route.find((d) => d.type !== 'MAINTENANCE')?.title : '';
-      const uit = OVMeldingen.beslis({ nu, les, plan, verwacht, g: geheugen, r: state.rooster, keuzes: m, zuinig, reden: (t) => (t ? reden(t, storing) : '') });
-      for (const b of uit.stuur) window.OVAndroid.meld(b.soort, b.titel, b.tekst);
+      const storing = plan && m.aan && m.vertraging && P.letOp(plan[wat]) ? (await binnen(haalStoringen([routes[wat]]), 6).catch(() => ({ route: [] }))).route.find((d) => d.type !== 'MAINTENANCE')?.title : '';
+      const uit = OVMeldingen.beslis({ nu, les, plan, verwacht, g: geheugen, r: state.rooster, keuzes, zuinig, reden: (t) => (t ? reden(t, storing) : '') });
+      if (m.aan) for (const b of uit.stuur) window.OVAndroid.meld(b.soort, b.titel, b.tekst);
       stipt = uit.volgende || 0;
-      let nieuw = les && (verwacht || plan) ? { ...verwacht, past: past(nu, les), ...(plan?.[wat]?.keus ? { [wat]: plan[wat].keus } : {}) } : null;
+      let nieuw = les && (verwacht || plan) ? { ...verwacht, past: past(nu, les), ...(plan && { om: +nu }), ...(plan?.[wat]?.keus ? { [wat]: plan[wat].keus } : {}) } : null;
       const later = !stipt && P.volgendeLes(state.rooster, P.plusDagen(nu, 1));
       if (later) {
         // Alvast de treinen van morgen opzoeken scheelt vroege controles, en zonder verbinding komt de melding toch op tijd.
         nieuw = van(later.dag, later.les);
-        if (!nieuw?.heen && later.les.start - nu < 36 * UUR) {
+        if ((dwing || !nieuw?.heen) && later.les.start - nu < 36 * UUR) {
           const p = await binnen(planDag(later.dag, later.les, nu), 12).catch(() => null);
-          if (p) nieuw = { past: past(later.dag, later.les), heen: p.heen?.keus, terug: p.terug?.keus };
+          if (p?.heen) nieuw = { past: past(later.dag, later.les), om: +nu, heen: p.heen?.keus, terug: p.terug?.keus };
         }
-        stipt = OVMeldingen.eersteControle(later.les, state.rooster, nieuw?.heen, m, zuinig);
+        stipt = OVMeldingen.eersteControle(later.les, state.rooster, nieuw?.heen, keuzes, zuinig);
         if (!nieuw?.heen) soepel.push(Math.max(+nu + UUR, later.les.start - 30 * UUR));
       }
-      try { localStorage.setItem(MELD_KEY, JSON.stringify({ ...uit.geheugen, verwacht: nieuw })); } catch { /* geen opslag */ }
+      try { localStorage.setItem(MELD_KEY, JSON.stringify({ ...(m.aan ? uit.geheugen : geheugen), verwacht: nieuw })); } catch { /* geen opslag */ }
+      // Na de laatste controle van vandaag bewaart `nieuw` de treinen van de volgende lesdag; die van vandaag zijn dan alleen hier nog bekend.
+      if (les) vandaagTreinen = { [P.isoDag(nu)]: { heen: plan?.heen?.keus || verwacht?.heen, terug: plan?.terug?.keus || verwacht?.terug, om: plan ? +nu : verwacht?.om } };
+      mislukt = dwing && !!wat && !plan;
     }
+    if (!m.aan) { if (stipt) soepel.push(Math.max(stipt, +nu + 10 * 6e4)); stipt = 0; }
+    zetWidget(nu, vandaagTreinen, mislukt);
   }
   const reizen = kaartWanneer();
   if (reizen !== null) soepel.push(Math.max(reizen, +nu + (zuinig ? 2 * UUR : 5 * 6e4)));

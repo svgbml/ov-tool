@@ -24,16 +24,17 @@ final class Controle {
     private final Context c;
     private final BroadcastReceiver.PendingResult klaar;
     private final boolean onderhoud;
+    private final boolean vers;
     private final Handler hoofd = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakker;
     private WebView web;
     private boolean af;
     private Reizen reizen;
 
-    private Controle(Context c, BroadcastReceiver.PendingResult klaar, boolean onderhoud) { this.c = c; this.klaar = klaar; this.onderhoud = onderhoud; }
+    private Controle(Context c, BroadcastReceiver.PendingResult klaar, boolean onderhoud, boolean vers) { this.c = c; this.klaar = klaar; this.onderhoud = onderhoud; this.vers = vers; }
 
-    /** Op de hoofdthread aanroepen. onderhoud: rooster en reizen bijwerken, zonder dat de telefoon ervoor gewekt is. */
-    static void begin(Context c, BroadcastReceiver.PendingResult klaar, boolean onderhoud) {
+    /** Op de hoofdthread aanroepen. onderhoud: rooster en reizen bijwerken, zonder dat de telefoon ervoor gewekt is; vers: op bijwerken getikt in de widget. */
+    static void begin(Context c, BroadcastReceiver.PendingResult klaar, boolean onderhoud, boolean vers) {
         if (bezig) { klaar.finish(); return; }
         bezig = true;
         // Eerst alvast een nieuwe poging, voor het geval Android dit proces halverwege stopt. Mislukt het vaker, dan steeds later.
@@ -41,7 +42,8 @@ final class Controle {
         Meldingen.stand(c).edit().putInt("mislukt", mislukt + 1).apply();
         long opnieuw = System.currentTimeMillis() + Meldingen.opnieuw(mislukt);
         if (onderhoud) Meldingen.onderhoud(c, opnieuw); else Meldingen.wek(c, opnieuw);
-        new Controle(c, klaar, onderhoud).start();
+        if (vers) Widget.teken(c, true);
+        new Controle(c, klaar, onderhoud, vers).start();
     }
 
     private void start() {
@@ -76,6 +78,7 @@ final class Controle {
         hoofd.removeCallbacksAndMessages(null);
         if (reizen != null) reizen.opruimen();
         if (web != null) web.destroy();
+        Widget.teken(c, false);
         if (wakker.isHeld()) wakker.release();
         klaar.finish();
     }
@@ -114,6 +117,12 @@ final class Controle {
         public String agendaItems(String id) { return Kalender.items(c, id); }
         @JavascriptInterface
         public boolean onderhoud() { return onderhoud; }
+        @JavascriptInterface
+        public boolean vers() { return vers; }
+        @JavascriptInterface
+        public boolean widgets() { return Widget.staat(c); }
+        @JavascriptInterface
+        public void widget(String json) { Widget.bewaar(c, json); }
         @JavascriptInterface
         public boolean zuinig() { return Meldingen.zuinig(c); }
         @JavascriptInterface

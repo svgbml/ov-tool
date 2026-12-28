@@ -431,6 +431,8 @@ details.other .notice { margin: 10px 0 0; }
 .delay { color: var(--bad); font-size: .85rem; font-weight: 800; margin-left: 1px; }
 .times.cancelled .t { text-decoration: line-through; color: var(--bad); }
 .trip-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; color: var(--muted); font-size: .85rem; }
+.drukte { white-space: nowrap; }
+.drukte.d3 { color: var(--warn); font-weight: 600; }
 .trip-sub svg { width: 15px; height: 15px; }
 .trip-sub .sep { width: 4px; height: 4px; border-radius: 50%; background: var(--line); }
 .product { font-weight: 800; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; font-size: .78rem; }
