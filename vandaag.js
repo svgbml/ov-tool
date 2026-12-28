@@ -641,6 +641,8 @@ if (ANDROID) {
   $('#btn-update').addEventListener('click', () => (nieuweVersie ? werkAppBij() : zoekUpdate(true)));
 }
 
+feedback($('#feedback'), { id: 'ov-tool', version: ANDROID ? `Android ${appNaam}` : '', heading: 'h2' });
+
 /* ---------- meldingen en controles van de Android-app ---------- */
 /** Laat Android controleren zolang er iets te controleren is: treinen en rooster, of je reisgeschiedenis. */
 let gemeldeStand = '';
