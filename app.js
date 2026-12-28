@@ -170,19 +170,20 @@ function analyseTrip(trip, drempel) {
   return {
     key: trip.ctxRecon || trip.uid || `${pDep}-${products.join('/')}`,
     pDep, aDep, pArr, aArr, depDelay, arrDelay, delay, status, sev, cancelled,
-    msgs: [...msgs], products, transfers, pTrack, aTrack,
+    msgs: [...msgs], products, transfers, pTrack, aTrack, druk: P.drukte({ ...trip, legs }),
     duur: trip.actualDurationInMinutes ?? trip.plannedDurationInMinutes,
     direction: first.direction,
     legs: legs.map((l) => ({
       product: [l.product?.shortCategoryName || l.product?.displayName, l.product?.number].filter(Boolean).join(' '),
       direction: l.direction,
-      cancelled: !!l.cancelled,
+      cancelled: !!l.cancelled, druk: P.drukte({ legs: [l] }),
       from: { naam: l.origin?.name || '', p: l.origin?.plannedDateTime, a: l.origin?.actualDateTime, track: l.origin?.actualTrack || l.origin?.plannedTrack },
       to: { naam: l.destination?.name || '', p: l.destination?.plannedDateTime, a: l.destination?.actualDateTime, track: l.destination?.actualTrack || l.destination?.plannedTrack },
     })),
   };
 }
 
+const DRUKTE = ['', 'rustig', 'gemiddeld druk', 'druk'];
 const SEV_ORDER = { ok: 0, vertraging: 1, storing: 2, uitval: 3 };
 const worst = (a, b) => (SEV_ORDER[a] >= SEV_ORDER[b] ? a : b);
 
@@ -375,7 +376,7 @@ function tripRow(a, isAlt, extra = '') {
   const timeline = a.legs.map((l) => `
     <div class="leg${l.cancelled ? ' cancelled' : ''}">
       <div class="stop"><span class="st-time">${legTime(l.from.p, l.from.a)}</span><span class="st-dot"></span><span class="st-name">${esc(l.from.naam)}</span><span class="st-track">${l.from.track ? `spoor ${esc(l.from.track)}` : ''}</span></div>
-      <div class="ride"><span></span><span class="st-line"></span><span class="ride-info">${esc(l.product || 'Trein')}${l.direction ? ` richting ${esc(l.direction)}` : ''}${l.cancelled ? ' · rijdt niet' : ''}</span></div>
+      <div class="ride"><span></span><span class="st-line"></span><span class="ride-info">${esc(l.product || 'Trein')}${l.direction ? ` richting ${esc(l.direction)}` : ''}${l.cancelled ? ' · rijdt niet' : l.druk && a.legs.length > 1 ? `, ${DRUKTE[l.druk]} verwacht` : ''}</span></div>
       <div class="stop"><span class="st-time">${legTime(l.to.p, l.to.a)}</span><span class="st-dot"></span><span class="st-name">${esc(l.to.naam)}</span><span class="st-track">${l.to.track ? `spoor ${esc(l.to.track)}` : ''}</span></div>
     </div>`).join('<div class="transfer-gap">Overstappen</div>');
 
@@ -392,6 +393,7 @@ function tripRow(a, isAlt, extra = '') {
             ${icon('clock')}<span>${fmtDur(a.duur)}</span><span class="sep"></span>
             ${icon('transfer')}<span>${a.transfers ? `${a.transfers}×` : 'direct'}</span><span class="sep"></span>
             <span class="product">${esc(a.products.join(', ') || 'Trein')}</span>
+            ${a.druk && !a.cancelled ? `<span class="drukte d${a.druk}">${DRUKTE[a.druk]}</span>` : ''}
             ${chips.join('')}${extra}
           </div>
         </div>

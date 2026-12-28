@@ -2,6 +2,24 @@
 <resources>
   <color name="achtergrond">#F1F6F7</color>
   <color name="icoon_achtergrond">#1D3A8A</color>
+  <!-- Widget: dezelfde kleuren als het thema Daglijn; donker staat in values-night. -->
+  <color name="widget_vlak">#FFFFFF</color>
+  <color name="widget_tekst">#0D2B33</color>
+  <color name="widget_zacht">#47616A</color>
+  <color name="widget_heen">#E8552D</color>
+  <color name="widget_terug">#1C9A83</color>
+  <color name="widget_let">#A93712</color>
+  <string name="widget_kop">Je volgende trein</string>
+  <string name="widget_uitleg">Spoor, vertraging en drukte van je volgende trein</string>
+  <string name="widget_vers">Bijwerken</string>
+  <style name="WidgetTekst">
+    <item name="android:layout_width">match_parent</item>
+    <item name="android:layout_height">wrap_content</item>
+    <item name="android:textSize">13sp</item>
+    <item name="android:textColor">@color/widget_tekst</item>
+    <item name="android:maxLines">1</item>
+    <item name="android:ellipsize">end</item>
+  </style>
   <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
     <item name="android:windowBackground">@color/achtergrond</item>
     <item name="android:statusBarColor">@color/achtergrond</item>

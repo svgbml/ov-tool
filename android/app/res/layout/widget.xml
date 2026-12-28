@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_vlak">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal"
+    android:paddingStart="14dp" android:paddingEnd="12dp" android:paddingTop="6dp" android:paddingBottom="8dp">
+  <ImageView android:id="@+id/w_heen" android:layout_width="5dp" android:layout_height="match_parent" android:layout_marginTop="8dp" android:layout_marginBottom="6dp"
+      android:layout_marginEnd="12dp" android:src="@drawable/widget_heen" android:scaleType="fitXY" android:importantForAccessibility="no" android:visibility="gone"/>
+  <ImageView android:id="@+id/w_terug" android:layout_width="5dp" android:layout_height="match_parent" android:layout_marginTop="8dp" android:layout_marginBottom="6dp"
+      android:layout_marginEnd="12dp" android:src="@drawable/widget_terug" android:scaleType="fitXY" android:importantForAccessibility="no" android:visibility="gone"/>
+  <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_vertical">
+    <TextView android:id="@+id/w_kop" style="@style/WidgetTekst" android:text="@string/widget_kop" android:textStyle="bold" android:paddingEnd="34dp"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:baselineAligned="true">
+      <TextView android:id="@+id/w_tijd" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false"
+          android:textSize="32sp" android:textStyle="bold" android:textColor="@color/widget_tekst" android:maxLines="1" android:visibility="gone"/>
+      <TextView android:id="@+id/w_erbij" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
+          android:textSize="17sp" android:textStyle="bold" android:textColor="@color/widget_let" android:maxLines="1" android:visibility="gone"/>
+    </LinearLayout>
+    <TextView android:id="@+id/w_regel" style="@style/WidgetTekst" android:text="@string/widget_uitleg"/>
+    <TextView android:id="@+id/w_extra" style="@style/WidgetTekst" android:visibility="gone"/>
+    <TextView android:id="@+id/w_let" style="@style/WidgetTekst" android:textColor="@color/widget_let" android:visibility="gone"/>
+    <TextView android:id="@+id/w_stand" style="@style/WidgetTekst" android:textSize="11sp" android:textColor="@color/widget_zacht" android:visibility="gone"/>
+  </LinearLayout>
+  </LinearLayout>
+  <!-- Los erboven, zodat de regels de hele breedte krijgen. -->
+  <ImageView android:id="@+id/w_vers" android:layout_gravity="top|end" android:layout_width="48dp" android:layout_height="48dp" android:padding="14dp" android:src="@drawable/widget_vers"
+      android:contentDescription="@string/widget_vers"/>
+</FrameLayout>

@@ -122,5 +122,19 @@ globalThis.OVPlanning = (() => {
   /** Is er iets mis met deze reis? Dan is de keuze anders dan gepland, vertraagd, of ben je te laat. */
   const letOp = (k) => !!k && (!k.keus || k.keus.sev !== 'ok' || (!!k.gepland && k.gepland.key !== k.keus.key) || k.over < 0);
 
-  return { STANDAARD, schoon, ingevuld, inAgenda, lestijd, lesOp, volgendeLes, wijzigingen, maandagVan, plusDagen, isoDag, uiterlijkeAankomst, vroegsteVertrek, kiesHeen, kiesTerug, binnenkomst, letOp, minuten };
+  const DRUK = { LOW: 1, MEDIUM: 2, HIGH: 3 };
+  /** Drukteverwachting van NS voor een reis: 1 rustig, 2 gemiddeld, 3 druk, 0 onbekend. Het drukste deel van de reis telt. */
+  function drukte(trip) {
+    const delen = (trip.legs || []).map((l) => DRUK[l.crowdForecast] || 0);
+    return Math.max(0, ...delen) || DRUK[trip.crowdForecast] || 0;
+  }
+  /** Een rustiger trein die ook past, als het in de gekozen trein druk wordt: heen eerder, terug later, hooguit drie kwartier verschil. */
+  function rustiger(k, les, r, nu) {
+    if (k?.keus?.druk !== 3 || k.weg) return null;
+    const verschil = (t) => (ms(k.keus.pDep) - ms(t.pDep)) * (k.opStation ? -1 : 1);
+    const past = (t) => t.sev === 'ok' && t.druk > 0 && t.druk < 3 && ms(t.aDep) >= +nu && verschil(t) > 0 && verschil(t) <= 45 * MIN;
+    return (k.treinen || []).filter((t) => past(t) && (k.opStation || binnenkomst(t, les, r).over >= r.marge)).sort((a, b) => verschil(a) - verschil(b))[0] || null;
+  }
+
+  return { drukte, rustiger, STANDAARD, schoon, ingevuld, inAgenda, lestijd, lesOp, volgendeLes, wijzigingen, maandagVan, plusDagen, isoDag, uiterlijkeAankomst, vroegsteVertrek, kiesHeen, kiesTerug, binnenkomst, letOp, minuten };
 })();

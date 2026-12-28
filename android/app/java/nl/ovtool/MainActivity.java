@@ -270,6 +270,14 @@ public class MainActivity extends Activity {
             else if (aan && anders) veranderd = true;
         }
         @JavascriptInterface
+        public boolean widgets() { return Widget.staat(MainActivity.this); }
+        @JavascriptInterface
+        public boolean kanWidget() { return Widget.kan(MainActivity.this); }
+        @JavascriptInterface
+        public void zetWidget() { Widget.vraag(MainActivity.this); }
+        @JavascriptInterface
+        public void widget(String json) { Widget.bewaar(MainActivity.this, json); Widget.teken(MainActivity.this, false); }
+        @JavascriptInterface
         public boolean zuinig() { return Meldingen.zuinig(MainActivity.this); }
         /** mag|accu vrijgesteld|laatste controle|volgende controle */
         @JavascriptInterface
