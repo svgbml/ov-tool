@@ -16,6 +16,7 @@ actuele vertrektijden, vertraging, uitval, storingen/werkzaamheden en een **alte
 - **Storingen** op het traject (Disruptions API), overige meldingen rond de stations ingeklapt.
 - **Browsermeldingen** bij vertraging ≥ drempel, uitval of storing (zolang de app open staat), inclusief alternatief.
 - **Geld terug bij vertraging**: leest je reishistorie, zoekt de vertraging van elke treinreis op en zet claims klaar (zie hieronder).
+- **Maandoverzicht**: per maand je treinreizen, vertraging in totaal en per traject, en wat je terug kunt vragen, hebt ingediend of ontvangen. Op te slaan als csv. De cijfers van een maand zijn er zodra het treinarchief die maand heeft, begin volgende maand.
 - **Export/import** van trajecten en rooster als JSON.
 - **Uiterlijk**: 6 thema's (Daglijn (standaard), Minimal, Spoor, Oceaan, Vertrekbord, Bloesem), elk in licht en donker, of automatisch volgens het systeem.
 - Trajecten, rooster en reizen staan lokaal op het apparaat (localStorage).

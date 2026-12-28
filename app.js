@@ -584,14 +584,16 @@ $('#btn-export').addEventListener('click', () => {
   // Een agendalink is persoonlijk: wie hem heeft, kan de agenda lezen. Die gaat dus niet mee.
   const agenda = state.rooster.agenda && { ...state.rooster.agenda, link: '', toestel: null };
   const inhoud = JSON.stringify({ versie: 2, trajecten: state.trajecten, rooster: { ...state.rooster, agenda } }, null, 2);
-  if (ANDROID) { window.OVAndroid.bewaar('ov-trajecten.json', inhoud); return; }
-  const blob = new Blob([inhoud], { type: 'application/json' });
+  bewaarBestand('ov-trajecten.json', inhoud, 'application/json');
+});
+function bewaarBestand(naam, inhoud, soort) {
+  if (ANDROID) { window.OVAndroid.bewaar(naam, inhoud); return; }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'ov-trajecten.json';
+  a.href = URL.createObjectURL(new Blob([inhoud], { type: soort }));
+  a.download = naam;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-});
+}
 $('#file-import').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   if (!f) return;

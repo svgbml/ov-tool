@@ -1,5 +1,5 @@
 // Service worker: app-shell offline beschikbaar; NS-API-verzoeken gaan altijd naar het netwerk.
-const CACHE = 'ovtool-v12';
+const CACHE = 'ovtool-v13';
 const SHELL = ['./', 'index.html', 'style.css', 'claims.js', 'planning.js', 'agenda.js', 'meldingen.js', 'widget.js', 'app.js', 'terug.js', 'vandaag.js', 'fonts/geist-latin-wght-normal.woff2', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {

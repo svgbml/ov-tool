@@ -328,9 +328,54 @@
     return { ...v, uiterlijk, verlopen: vandaag > uiterlijk };
   }
 
+  /** Overzicht van één maand ('jjjj-mm'): treinreizen, vertraging en geld terug. Reizen die de reiziger afkeurde tellen niet mee. */
+  function maand(ritten, m, vandaag) {
+    const alle = ritten.filter((r) => r.datum.startsWith(m) && lijktTrein(r));
+    const goed = alle.filter((r) => r.uitslag?.status === 'ok' && r.stand !== 'overgeslagen');
+    const uit = {
+      reizen: alle.length, gecontroleerd: goed.length, afgekeurd: alle.filter((r) => r.stand === 'overgeslagen').length,
+      nietGevonden: alle.filter((r) => r.uitslag && r.uitslag.status !== 'ok').length, open: alle.filter((r) => !r.uitslag).length,
+      minuten: 0, vanaf5: 0, vanaf30: 0, langst: null, trajecten: [], bedragOnbekend: 0,
+      geld: { open: 0, ingediend: 0, betaald: 0, verlopen: 0 }, claims: { open: 0, ingediend: 0, betaald: 0, verlopen: 0 },
+    };
+    const trajecten = new Map();
+    for (const r of goed) {
+      const v = r.uitslag.vertraging;
+      uit.minuten += v;
+      if (v >= 5) uit.vanaf5++;
+      if (v >= REGELS.drempel) uit.vanaf30++;
+      if (v > (uit.langst?.uitslag.vertraging || 0)) uit.langst = r;
+      const naam = `${r.van} → ${r.naar}`;
+      const t = trajecten.get(naam) || { naam, reizen: 0, minuten: 0 };
+      t.reizen++; t.minuten += v;
+      trajecten.set(naam, t);
+      const c = claim(r, r.uitslag, vandaag);
+      if (!c) continue;
+      const soort = r.stand || (c.verlopen ? 'verlopen' : 'open');
+      uit.claims[soort]++;
+      if (c.cent === null) uit.bedragOnbekend++; else uit.geld[soort] += c.cent;
+    }
+    uit.trajecten = [...trajecten.values()].sort((a, b) => b.minuten - a.minuten || b.reizen - a.reizen);
+    return uit;
+  }
+
+  /** Alle treinreizen van een maand als csv met puntkomma's, zoals Excel met Nederlandse instellingen die verwacht. */
+  function maandCsv(ritten, m, vandaag) {
+    const veld = (x) => { const s = String(x ?? ''); return `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
+    const stand = { ingediend: 'ingediend', betaald: 'ontvangen', overgeslagen: 'klopt niet' };
+    const regels = ritten.filter((r) => r.datum.startsWith(m) && lijktTrein(r)).sort((a, b) => a.in - b.in).map((r) => {
+      const u = r.uitslag?.status === 'ok' ? r.uitslag : null;
+      const c = claim(r, r.uitslag, vandaag);
+      return [nlDatum(r.datum), r.van, r.naar, tijdVan(r.in), tijdVan(r.uit), u && tijdVan(u.gepland), u && tijdVan(u.aankomst), u?.vertraging,
+        c && c.cent !== null ? (c.cent / 100).toFixed(2).replace('.', ',') : '',
+        stand[r.stand] || (c ? (c.verlopen ? 'termijn voorbij' : 'aan te vragen') : u ? '' : r.uitslag ? 'niet gevonden' : 'niet gecontroleerd')];
+    });
+    return `\uFEFF${[['Datum', 'Van', 'Naar', 'Ingecheckt', 'Uitgecheckt', 'Geplande aankomst', 'Werkelijke aankomst', 'Vertraging (min)', 'Vergoeding (euro)', 'Stand'], ...regels].map((r) => r.map(veld).join(';')).join('\r\n')}\r\n`;
+  }
+
   const ARCHIEF_URL = (maand) => `https://opendata.rijdendetreinen.nl/public/services/services-${maand}.csv.gz`;
 
   globalThis.OVClaims = {
-    REGELS, ARCHIEF_URL, Archief, beoordeel, claim, deadline, leesReizen, leesTransacties, lijktTrein, nlDatum, normStation, tijdVan, vergoeding, wand,
+    REGELS, ARCHIEF_URL, Archief, beoordeel, claim, deadline, leesReizen, leesTransacties, lijktTrein, maand, maandCsv, nlDatum, normStation, tijdVan, vergoeding, wand,
   };
 })();
