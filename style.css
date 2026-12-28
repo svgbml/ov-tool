@@ -712,3 +712,5 @@ a.row-item { text-decoration: none; font-weight: inherit; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 :focus-visible { outline: 3px solid var(--heen-t); outline-offset: 2px; }
+
+#feedback a { text-decoration: underline; }
