@@ -78,7 +78,56 @@ function renderTerug() {
     ? `${meervoud(trein, 'treinreis', 'treinreizen')} ingelezen, ${ritten.length - trein} met bus, tram of metro. Nog een bestand toevoegen kan.`
     : 'Csv van je OV-chipkaart of json van je OV-pas';
   renderMaanden();
+  renderOverzicht();
 }
+
+/* ---------- maandoverzicht ---------- */
+let gekozenMaand = null;
+const uurMin = (n) => (n < 60 ? meervoud(n, 'minuut', 'minuten') : `${Math.floor(n / 60)} uur${n % 60 ? ` en ${n % 60} min` : ''}`);
+function overzicht() {
+  const ritten = alleRitten();
+  const maanden = [...new Set(ritten.filter(C.lijktTrein).map((r) => r.datum.slice(0, 7)))].sort().slice(-12).map((m) => ({ m, ...C.maand(ritten, m, vandaagIso()) }));
+  // Zonder eigen keuze: de laatste maand met uitslagen, want de vertragingen van een maand verschijnen pas na afloop.
+  return { maanden, nu: maanden.find((x) => x.m === gekozenMaand) || maanden.filter((x) => x.gecontroleerd).at(-1) || maanden.at(-1) };
+}
+function renderOverzicht() {
+  const { maanden, nu } = overzicht();
+  $('#maand').classList.toggle('hidden', !nu);
+  if (!nu) return;
+  const hoogst = Math.max(1, ...maanden.map((x) => x.minuten));
+  const kort = (m) => new Date(`${m}-15T12:00`).toLocaleDateString('nl-NL', { month: 'short' }).replace('.', '');
+  const lang = (x) => (x.gecontroleerd ? `${maandNaam(x.m)}: ${uurMin(x.minuten)} vertraging` : `${maandNaam(x.m)}: nog niet gecontroleerd`);
+  $('#maand-staven').innerHTML = maanden.map((x) => `<button type="button" data-maand="${x.m}" aria-pressed="${x === nu}" aria-label="${esc(lang(x))}" title="${esc(lang(x))}">
+    <span class="staaf"><em>${x === nu && x.gecontroleerd ? x.minuten : ''}</em><i style="height:${x.minuten ? Math.max(4, (x.minuten / hoogst) * 100).toFixed(1) : 0}%"></i></span><small>${kort(x.m)}</small></button>`).join('');
+  $('#maand-naam').textContent = maandNaam(nu.m)[0].toUpperCase() + maandNaam(nu.m).slice(1);
+  const rest = [
+    nu.open && `${meervoud(nu.open, 'reis is', 'reizen zijn')} niet gecontroleerd${gepubliceerd(nu.m) ? '' : '. De vertragingen van deze maand verschijnen begin volgende maand'}`,
+    nu.nietGevonden && `${meervoud(nu.nietGevonden, 'reis', 'reizen')} niet gevonden in het archief`,
+    nu.afgekeurd && `${meervoud(nu.afgekeurd, 'reis telt', 'reizen tellen')} niet mee omdat je Klopt niet koos`,
+  ].filter(Boolean).map((t) => `${t}.`).join(' ');
+  const rij = (naam, waarde, uitleg = '') => `<div class="row-item flat"><span><b>${naam}</b>${uitleg ? `<small>${uitleg}</small>` : ''}</span><b>${waarde}</b></div>`;
+  const vak = (naam, waarde) => `<div><small>${naam}</small><b>${waarde}</b></div>`;
+  const geld = [['open', 'Nog aan te vragen'], ['ingediend', 'Ingediend'], ['betaald', 'Ontvangen'], ['verlopen', 'Niet aangevraagd, termijn voorbij']].filter(([k]) => nu.claims[k]);
+  const l = nu.langst;
+  $('#maand-inhoud').innerHTML = `${nu.gecontroleerd ? `<div class="totalen">${vak('Treinreizen', nu.reizen)}${vak('Vertraging', nu.minuten < 60 ? `${nu.minuten} min` : `${Math.floor(nu.minuten / 60)} u ${nu.minuten % 60} min`)}${vak('Gemiddeld', `${(nu.minuten / nu.gecontroleerd).toLocaleString('nl-NL', { maximumFractionDigits: 1 })} min`)}</div>
+    ${rij('Minstens 5 minuten te laat', `${nu.vanaf5} van ${nu.gecontroleerd}`)}
+    ${rij(`Minstens ${C.REGELS.drempel} minuten te laat`, `${nu.vanaf30} van ${nu.gecontroleerd}`)}
+    ${l ? rij('Grootste vertraging', `${l.uitslag.vertraging} min`, `${esc(l.van)} naar ${esc(l.naar)}, ${esc(datumNaam(l.datum))}`) : ''}
+    <h3>Geld terug</h3>
+    ${geld.map(([k, naam]) => rij(naam, euro(nu.geld[k]), meervoud(nu.claims[k], 'reis', 'reizen'))).join('') || '<p class="hint">Geen reizen waarvoor je geld terug kunt vragen.</p>'}
+    ${nu.bedragOnbekend ? `<p class="hint">Bij ${meervoud(nu.bedragOnbekend, 'reis', 'reizen')} hangt het bedrag van je abonnement af. Dat telt hier niet mee.</p>` : ''}
+    <h3>Per traject</h3>
+    ${nu.trajecten.slice(0, 5).map((t) => rij(esc(t.naam), uurMin(t.minuten), meervoud(t.reizen, 'reis', 'reizen'))).join('')}` : `<p>${meervoud(nu.reizen, 'treinreis', 'treinreizen')}.</p>`}
+    ${rest ? `<p class="hint">${rest}</p>` : ''}
+    <button type="button" class="row-item action" id="maand-csv"><span><b>Maand opslaan als csv</b><small>Alle treinreizen met tijden, vertraging en vergoeding, voor Excel</small></span>${icon('chevron')}</button>`;
+}
+$('#maand').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-maand]');
+  if (b) { gekozenMaand = b.dataset.maand; renderOverzicht(); $(`[data-maand="${gekozenMaand}"]`).focus(); return; }
+  if (!e.target.closest('#maand-csv')) return;
+  const { nu } = overzicht();
+  bewaarBestand(`ov-maandoverzicht-${nu.m}.csv`, C.maandCsv(alleRitten(), nu.m, vandaagIso()), 'text/csv');
+});
 
 function renderMaanden() {
   const open = openRitten();

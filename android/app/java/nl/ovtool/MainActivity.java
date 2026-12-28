@@ -336,7 +336,7 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() { @Override public void run() {
                 teBewaren = inhoud;
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("application/json").putExtra(Intent.EXTRA_TITLE, naam);
+                        .setType(naam.endsWith(".csv") ? "text/csv" : "application/json").putExtra(Intent.EXTRA_TITLE, naam);
                 try { startActivityForResult(i, BEWAAR); }
                 catch (ActivityNotFoundException e) { melding("Opslaan is niet mogelijk op dit apparaat"); }
             } });

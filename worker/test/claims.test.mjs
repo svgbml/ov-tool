@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../claims.js';
 
-const { Archief, beoordeel, claim, deadline, leesReizen, leesTransacties, lijktTrein, normStation, vergoeding, wand } = globalThis.OVClaims;
+const { Archief, beoordeel, claim, deadline, leesReizen, leesTransacties, lijktTrein, maand, maandCsv, normStation, vergoeding, wand } = globalThis.OVClaims;
 
 const KOP = '"Datum";"Check-in";"Vertrek";"Check-uit";"Bestemming";"Bedrag";"Transactie";"Klasse";"Product";"Opmerkingen";"Naam";"Kaartnummer"';
 const STUDENT = 'Student Week Vrij (2e klas)';
@@ -164,4 +164,28 @@ test('transacties van ov-chipkaart.nl geven dezelfde ritten als de csv', () => {
   assert.equal(ritten[0].id, rit()[0].id); // een eerder ingelezen csv geeft geen dubbele reis
   assert.equal(ritten[0].bedrag, 410);
   assert.equal(ritten[1].uit - ritten[1].in, 30);
+});
+
+const reis = (id, datum, vertraging, x = {}) => ({
+  id, datum, in: wand(datum, '08:00'), uit: wand(datum, '09:00'), van: 'Tilburg', naar: 'Breda', product: STUDENT, bedrag: 0,
+  uitslag: vertraging === null ? undefined : { status: 'ok', gepland: wand(datum, '08:30'), aankomst: wand(datum, '08:30') + vertraging, vertraging, delen: [], andereVervoerder: [] }, ...x,
+});
+test('maandoverzicht: telt reizen, vertraging en geld per stand', () => {
+  const ritten = [
+    reis('a', '2026-11-02', 0), reis('b', '2026-11-03', 6, { van: 'Breda', naar: 'Tilburg' }), reis('c', '2026-11-04', 35), reis('d', '2026-11-05', 61, { stand: 'ingediend' }),
+    reis('e', '2026-11-06', 40, { stand: 'betaald' }), reis('f', '2026-11-09', 90, { stand: 'overgeslagen' }), reis('g', '2026-11-10', null),
+    reis('h', '2026-11-11', null, { uitslag: { status: 'geen-route' } }), reis('i', '2026-11-12', 45, { product: 'Dal Vrij' }), reis('j', '2026-10-30', 50),
+  ];
+  const m = maand(ritten, '2026-11', '2026-12-28');
+  assert.deepEqual([m.reizen, m.gecontroleerd, m.afgekeurd, m.nietGevonden, m.open], [9, 6, 1, 1, 1]);
+  assert.deepEqual([m.minuten, m.vanaf5, m.vanaf30, m.langst.id, m.bedragOnbekend], [187, 5, 4, 'd', 1]);
+  assert.deepEqual(m.geld, { open: 232, ingediend: 464, betaald: 232, verlopen: 0 });
+  assert.deepEqual(m.claims, { open: 2, ingediend: 1, betaald: 1, verlopen: 0 });
+  assert.deepEqual(m.trajecten.map((t) => [t.naam, t.reizen, t.minuten]), [['Tilburg → Breda', 5, 181], ['Breda → Tilburg', 1, 6]]);
+  assert.deepEqual(maand(ritten, '2026-10', '2027-02-01').geld, { open: 0, ingediend: 0, betaald: 0, verlopen: 232 });
+});
+test('maand als csv: op volgorde, met puntkomma en zonder formules', () => {
+  const t = maandCsv([reis('b', '2026-11-04', 35), reis('a', '2026-11-02', null, { van: '=1+1' })], '2026-11', '2026-12-28').split('\r\n');
+  assert.equal(t[1], `"02-11-2026";"'=1+1";"Breda";"08:00";"09:00";"";"";"";"";"niet gecontroleerd"`);
+  assert.equal(t[2], '"04-11-2026";"Tilburg";"Breda";"08:00";"09:00";"08:30";"09:05";"35";"2,32";"aan te vragen"');
 });
